@@ -39,19 +39,33 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 });
 
-// Lazy loaders for heavy libraries (Mermaid 5MB, Three.js 500KB)
+// CDN On-Demand Loaders (Mermaid 5MB and Three.js 750KB are ZERO KB in the build bundle!)
 let mermaidPromise = null;
 function getMermaid() {
   if (!mermaidPromise) {
-    mermaidPromise = import('mermaid').then((mod) => {
-      const m = mod.default || mod;
-      m.initialize({
-        startOnLoad: false,
-        theme: 'neutral',
-        securityLevel: 'strict',
-        suppressErrorRendering: true
-      });
-      return m;
+    mermaidPromise = new Promise((resolve, reject) => {
+      if (window.mermaid) {
+        resolve(window.mermaid);
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.0/mermaid.min.js';
+      script.async = true;
+      script.onload = () => {
+        if (window.mermaid) {
+          window.mermaid.initialize({
+            startOnLoad: false,
+            theme: 'neutral',
+            securityLevel: 'strict',
+            suppressErrorRendering: true
+          });
+          resolve(window.mermaid);
+        } else {
+          reject(new Error('Mermaid failed to initialize'));
+        }
+      };
+      script.onerror = () => reject(new Error('Mermaid CDN load error'));
+      document.head.appendChild(script);
     });
   }
   return mermaidPromise;
@@ -60,7 +74,21 @@ function getMermaid() {
 let threePromise = null;
 function getThree() {
   if (!threePromise) {
-    threePromise = import('three').then((mod) => mod.default || mod);
+    threePromise = new Promise((resolve, reject) => {
+      if (window.THREE) {
+        resolve(window.THREE);
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+      script.async = true;
+      script.onload = () => {
+        if (window.THREE) resolve(window.THREE);
+        else reject(new Error('Three.js failed to initialize'));
+      };
+      script.onerror = () => reject(new Error('Three.js CDN load error'));
+      document.head.appendChild(script);
+    });
   }
   return threePromise;
 }

@@ -12,23 +12,11 @@ export default defineConfig({
   },
   build: {
     chunkSizeWarningLimit: 1500,
-    modulePreload: {
-      resolveDependencies(filename, deps) {
-        // Only preload critical app and react chunks; defer heavy libraries until needed
-        return deps.filter(dep => !dep.includes('mermaid') && !dep.includes('three') && !dep.includes('codemirror') && !dep.includes('recharts'));
-      }
-    },
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/three')) {
-            return 'vendor-three';
-          }
           if (id.includes('node_modules/katex')) {
             return 'vendor-katex';
-          }
-          if (id.includes('node_modules/mermaid')) {
-            return 'vendor-mermaid';
           }
           if (id.includes('node_modules/recharts')) {
             return 'vendor-recharts';

@@ -2,7 +2,8 @@ import React, { createContext, useContext, useEffect, useState, useRef } from 'r
 import { useAuth } from './AuthContext';
 import { notifyAICompletion } from '../services/notificationService';
 import { toSpokenText, splitSpeechChunks, detectSpeechLang } from '../utils/speechText';
-import { syncConversationToFirestore, syncMessagesToFirestore, deleteConversationFromFirestore } from '../services/firebaseDb';
+
+const getFirebaseDb = () => import('../services/firebaseDb');
 
 const ChatContext = createContext();
 
@@ -180,7 +181,7 @@ export function ChatProvider({ children }) {
       if (Array.isArray(conversations) && conversations.length > 0) {
         // 1. Primary Sync: Google Cloud Firestore
         conversations.slice(0, 5).forEach((c) => {
-          syncConversationToFirestore(c, userKey).catch(() => {});
+          getFirebaseDb().then(m => m.syncConversationToFirestore(c, userKey)).catch(() => {});
         });
 
         // 2. Secondary Backup: Supabase PostgreSQL
@@ -241,7 +242,7 @@ export function ChatProvider({ children }) {
         safeSetItem(`zuhali_messages_map_${userKey}`, JSON.stringify(lightweightMap));
         if (activeConvId && Array.isArray(messagesMap[activeConvId])) {
           // 1. Primary Sync: Google Cloud Firestore
-          syncMessagesToFirestore(activeConvId, messagesMap[activeConvId], userKey).catch(() => {});
+          getFirebaseDb().then(m => m.syncMessagesToFirestore(activeConvId, messagesMap[activeConvId], userKey)).catch(() => {});
 
           // 2. Secondary Backup: Supabase PostgreSQL
           const recentMsgs = messagesMap[activeConvId].slice(-15).map((m) => ({
@@ -380,7 +381,7 @@ export function ChatProvider({ children }) {
     } catch (e) {}
 
     // 3. Delete from Google Cloud Firestore (Primary Live DB)
-    deleteConversationFromFirestore(convId, userKey).catch((e) => {
+    getFirebaseDb().then(m => m.deleteConversationFromFirestore(convId, userKey)).catch((e) => {
       console.warn('[Firestore] Delete failed:', e);
     });
 
