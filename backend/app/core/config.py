@@ -37,12 +37,13 @@ class Settings:
     SUPABASE_JWKS_URL: str = os.getenv("SUPABASE_JWKS_URL", "")
 
     # --- Multi-AI Inference Providers ---
-    # 1. Google Gemini AI API (Prioritizes GEMINI_API_KEY2 from Secrets)
+    # 1. Google Gemini AI API (Primary & Automatic Fallback Backup)
     GEMINI_API_KEY: str = (
-        os.getenv("GEMINI_API_KEY2")
-        or os.getenv("GEMINI_API_KEY_2")
-        or (os.getenv("GEMINI_API_KEY", "") if os.getenv("GEMINI_API_KEY") != "MY_GEMINI_API_KEY" else "")
+        (os.getenv("GEMINI_API_KEY", "") if os.getenv("GEMINI_API_KEY") != "MY_GEMINI_API_KEY" else "")
+        or os.getenv("GEMINI_API_KEY2", "")
+        or os.getenv("GEMINI_API_KEY_2", "")
     )
+    GEMINI_BACKUP_KEY: str = os.getenv("GEMINI_BACKUP_KEY") or os.getenv("GEMINI_API_KEY_BACKUP") or ""
     
     # 2. Cloudflare Workers AI & Edge
     CLOUDFLARE_ACCOUNT_ID: str = os.getenv("CLOUDFLARE_ACCOUNT_ID", "")
@@ -61,6 +62,35 @@ class Settings:
     # 6. Groq LPU & Grok AI Acceleration
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
     GROK_API_KEY: str = os.getenv("GROK_API_KEY", "")
+
+    # --- Turso Edge Database (Tertiary Triple-Cloud Backup) ---
+    TURSO_DB_NAME: str = os.getenv("TURSO_DB_NAME", "zuhali-db")
+    TURSO_ORG_SLUG: str = os.getenv("TURSO_ORG_SLUG", "kajal")
+    TURSO_ORG_ID: str = os.getenv("TURSO_ORG_ID", "1000304053")
+    TURSO_DATABASE_URL: str = os.getenv("TURSO_DATABASE_URL", "https://zuhali-db-kajal.aws-ap-south-1.turso.io")
+    TURSO_AUTH_TOKEN: str = os.getenv("TURSO_AUTH_TOKEN", "")
+    TURSO_API_TOKEN: str = os.getenv("TURSO_API_TOKEN", "")
+
+    # --- Google Cloud Firestore & Firebase ---
+    FIREBASE_PROJECT_ID: str = os.getenv("FIREBASE_PROJECT_ID", "gen-lang-client-0501681852")
+    FIREBASE_APP_ID: str = os.getenv("FIREBASE_APP_ID", "1:714407941447:web:a456a9567e416ff0e2e862")
+    FIREBASE_API_KEY: str = os.getenv("FIREBASE_API_KEY", "AIzaSyCEUO8ql3TkYoeuB3Ub9eXZArkGU6rM_F0")
+    FIREBASE_AUTH_DOMAIN: str = os.getenv("FIREBASE_AUTH_DOMAIN", "gen-lang-client-0501681852.firebaseapp.com")
+    FIREBASE_DATABASE_ID: str = os.getenv("FIREBASE_DATABASE_ID", "ai-studio-zuhali-52c583fc-b18b-4404-8f54-d104b7879f60")
+    FIREBASE_STORAGE_BUCKET: str = os.getenv("FIREBASE_STORAGE_BUCKET", "gen-lang-client-0501681852.firebasestorage.app")
+    FIREBASE_MESSAGING_SENDER_ID: str = os.getenv("FIREBASE_MESSAGING_SENDER_ID", "714407941447")
+    FIREBASE_OAUTH_CLIENT_ID: str = os.getenv("FIREBASE_OAUTH_CLIENT_ID", "714407941447-m1bisqvaaokl5fg7vlfffjn7lm9b49u7.apps.googleusercontent.com")
+
+    # --- TiDB Cloud Serverless (4th Ultra-Secure Distributed MySQL Backup) ---
+    TIDB_HOST: str = os.getenv("TIDB_HOST", "gateway01.us-east-1.prod.aws.tidbcloud.com")
+    TIDB_PORT: int = int(os.getenv("TIDB_PORT", "4000"))
+    TIDB_USER: str = os.getenv("TIDB_USER", "3HLyJf7d2npcmUB.root")
+    TIDB_PASSWORD: str = os.getenv("TIDB_PASSWORD", "Zuhali@Secure2026!")
+    TIDB_DATABASE: str = os.getenv("TIDB_DATABASE", "test")
+    TIDB_PUBLIC_KEY: str = os.getenv("TIDB_PUBLIC_KEY", "C3KHL2D0")
+    TIDB_PRIVATE_KEY: str = os.getenv("TIDB_PRIVATE_KEY", "2e9086e7-ca0f-4df0-9911-98da71fbefe4")
+    TIDB_PROJECT_ID: str = os.getenv("TIDB_PROJECT_ID", "1372813089454867109")
+    TIDB_CLUSTER_ID: str = os.getenv("TIDB_CLUSTER_ID", "10602689871761854965")
 
     # --- Deployment & Version Control Tokens ---
     VERCEL_TOKEN: str = os.getenv("VERCEL_TOKEN", "")

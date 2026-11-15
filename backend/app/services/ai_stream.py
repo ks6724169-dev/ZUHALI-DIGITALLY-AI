@@ -178,13 +178,13 @@ async def stream_openrouter(messages: List[Dict[str, str]], model: str = "openro
                         pass
 
 # =====================================================================
-# 3. GOOGLE GEMINI SSE STREAMING (gemini-3.5-flash-lite Official)
+# 3. GOOGLE GEMINI SSE STREAMING (gemini-3.5-flash-lite Official with Automatic Key Failover)
 # =====================================================================
 async def stream_gemini(messages: List[Dict[str, str]], model: str = "gemini-3.5-flash-lite") -> AsyncGenerator[str, None]:
-    if not settings.GEMINI_API_KEY:
+    keys_to_try = [k for k in [settings.GEMINI_API_KEY, settings.GEMINI_BACKUP_KEY] if k]
+    if not keys_to_try:
         return
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse&key={settings.GEMINI_API_KEY}"
     contents = []
     for m in messages:
         role = "model" if m.get("role") == "assistant" else "user"
@@ -202,23 +202,38 @@ async def stream_gemini(messages: List[Dict[str, str]], model: str = "gemini-3.5
         }
     }
 
-    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
-        async with client.stream("POST", url, json=payload) as r:
-            if r.status_code != 200:
-                raise Exception(f"Google Gemini HTTP {r.status_code}")
-            async for line in r.aiter_lines():
-                if line.startswith("data: "):
-                    try:
-                        chunk = json.loads(line[6:].strip())
-                        candidates = chunk.get("candidates", [])
-                        if candidates:
-                            parts = candidates[0].get("content", {}).get("parts", [])
-                            for p in parts:
-                                txt = p.get("text", "")
-                                if txt:
-                                    yield txt
-                    except Exception:
-                        pass
+    last_error = None
+    for attempt_idx, key in enumerate(keys_to_try):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse&key={key}"
+        success = False
+        try:
+            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
+                async with client.stream("POST", url, json=payload) as r:
+                    if r.status_code != 200:
+                        raise Exception(f"Google Gemini HTTP {r.status_code}")
+                    async for line in r.aiter_lines():
+                        if line.startswith("data: "):
+                            try:
+                                chunk = json.loads(line[6:].strip())
+                                candidates = chunk.get("candidates", [])
+                                if candidates:
+                                    parts = candidates[0].get("content", {}).get("parts", [])
+                                    for p in parts:
+                                        txt = p.get("text", "")
+                                        if txt:
+                                            success = True
+                                            yield txt
+                            except Exception:
+                                pass
+            if success:
+                return
+        except Exception as err:
+            last_error = err
+            print(f"[Gemini Failover] Key #{attempt_idx + 1} failed ({err}). Trying next backup key...")
+            continue
+
+    if last_error:
+        raise last_error
 
 # =====================================================================
 # 4. GROQ LPU STREAMING (Hardware LPU Inference)

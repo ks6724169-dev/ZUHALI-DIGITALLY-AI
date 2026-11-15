@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useRef } from 'r
 import { useAuth } from './AuthContext';
 import { notifyAICompletion } from '../services/notificationService';
 import { toSpokenText, splitSpeechChunks, detectSpeechLang } from '../utils/speechText';
-import { syncConversationToFirestore } from '../services/firebaseDb';
+import { syncConversationToFirestore, syncMessagesToFirestore, deleteConversationFromFirestore } from '../services/firebaseDb';
 
 const ChatContext = createContext();
 
@@ -92,8 +92,65 @@ export function ChatProvider({ children }) {
       setMessagesMap(loadedMsgs);
       setConvProjectsMap(loadedProjs);
       setActiveConvId(savedActive || (loadedConvs.length > 0 ? loadedConvs[0].id : 'conv_' + Date.now()));
+
+      // Automatic Disaster Recovery Failover: If local cache is empty, query backup cascade
+      if (loadedConvs.length === 0) {
+        fetch('/api/v1/chat/backup/restore', {
+          headers: {
+            'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`,
+            'X-User-Key': userKey
+          }
+        })
+          .then((r) => r.json())
+          .then((res) => {
+            if (res?.conversations?.length > 0) {
+              console.log(`[Disaster Recovery]: Restored ${res.conversations.length} conversations from ${res.source}`);
+              setConversations(res.conversations);
+              if (res.messagesMap && Object.keys(res.messagesMap).length > 0) {
+                setMessagesMap((prev) => ({ ...prev, ...res.messagesMap }));
+              }
+              if (res.conversations[0]?.id) {
+                setActiveConvId(res.conversations[0].id);
+              }
+            }
+          })
+          .catch(() => {});
+      }
     }
   }, [userKey]);
+
+  // Offline Sync Queue: Replays unsynced messages when internet reconnects
+  useEffect(() => {
+    const handleOnline = () => {
+      try {
+        const queue = JSON.parse(localStorage.getItem('zuhali_offline_sync_queue') || '[]');
+        if (queue.length > 0) {
+          console.log(`[Auto-Retry]: Replaying ${queue.length} offline backup payloads...`);
+          localStorage.removeItem('zuhali_offline_sync_queue');
+          queue.forEach((item) => {
+            fetch('/api/v1/chat/backup/sync', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`
+              },
+              body: JSON.stringify(item.payload)
+            }).catch(() => {});
+          });
+        }
+      } catch (e) {}
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, []);
+
+  const queueOfflineBackup = (payload) => {
+    try {
+      const existing = JSON.parse(localStorage.getItem('zuhali_offline_sync_queue') || '[]');
+      existing.push({ payload, time: Date.now() });
+      localStorage.setItem('zuhali_offline_sync_queue', JSON.stringify(existing.slice(-25)));
+    } catch (e) {}
+  };
 
   // Helper to safely store data in localStorage without throwing QuotaExceededError
   const safeSetItem = (key, value) => {
@@ -121,7 +178,31 @@ export function ChatProvider({ children }) {
     if (userKey) {
       safeSetItem(`zuhali_conversations_${userKey}`, JSON.stringify(conversations));
       if (Array.isArray(conversations) && conversations.length > 0) {
-        syncConversationToFirestore(conversations[0]).catch(() => {});
+        // 1. Primary Sync: Google Cloud Firestore
+        conversations.slice(0, 5).forEach((c) => {
+          syncConversationToFirestore(c, userKey).catch(() => {});
+        });
+
+        // 2. Secondary Backup: Supabase PostgreSQL
+        const syncPayload = {
+          conversations: conversations.slice(0, 10).map((c) => ({
+            id: c.id,
+            title: c.title,
+            isPinned: c.isPinned,
+            isArchived: c.isArchived
+          }))
+        };
+
+        fetch('/api/v1/chat/backup/sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`
+          },
+          body: JSON.stringify(syncPayload)
+        }).catch(() => {
+          queueOfflineBackup(syncPayload);
+        });
       }
     }
   }, [conversations, userKey]);
@@ -158,6 +239,29 @@ export function ChatProvider({ children }) {
           }
         });
         safeSetItem(`zuhali_messages_map_${userKey}`, JSON.stringify(lightweightMap));
+        if (activeConvId && Array.isArray(messagesMap[activeConvId])) {
+          // 1. Primary Sync: Google Cloud Firestore
+          syncMessagesToFirestore(activeConvId, messagesMap[activeConvId], userKey).catch(() => {});
+
+          // 2. Secondary Backup: Supabase PostgreSQL
+          const recentMsgs = messagesMap[activeConvId].slice(-15).map((m) => ({
+            id: m.id,
+            conversationId: activeConvId,
+            sender: m.sender || 'user',
+            text: m.text || ''
+          }));
+          const msgPayload = { messages: recentMsgs };
+          fetch('/api/v1/chat/backup/sync', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`
+            },
+            body: JSON.stringify(msgPayload)
+          }).catch(() => {
+            queueOfflineBackup(msgPayload);
+          });
+        }
       } catch (err) {
         console.warn('[Storage Serialization Error]:', err);
       }
@@ -242,8 +346,9 @@ export function ChatProvider({ children }) {
     );
   };
 
-  // Delete chat
+  // Delete chat across all 4 databases (Firestore, Supabase, Turso, TiDB) and local state
   const deleteChat = (convId) => {
+    // 1. Immediately update UI state
     setConversations((prev) => prev.filter((c) => c.id !== convId));
     setMessagesMap((prev) => {
       const copy = { ...prev };
@@ -263,6 +368,35 @@ export function ChatProvider({ children }) {
         startNewChat();
       }
     }
+
+    // 2. Remove from offline sync queue if present
+    try {
+      const rawQueue = localStorage.getItem('zuhali_offline_sync_queue');
+      if (rawQueue) {
+        const queue = JSON.parse(rawQueue);
+        const filtered = queue.filter((item) => item.convId !== convId && item.conv?.id !== convId);
+        localStorage.setItem('zuhali_offline_sync_queue', JSON.stringify(filtered));
+      }
+    } catch (e) {}
+
+    // 3. Delete from Google Cloud Firestore (Primary Live DB)
+    deleteConversationFromFirestore(convId, userKey).catch((e) => {
+      console.warn('[Firestore] Delete failed:', e);
+    });
+
+    // 4. Delete from Supabase, Turso, and TiDB Cloud in parallel via FastAPI
+    const token = localStorage.getItem('zuhali_token');
+    const guestId = localStorage.getItem('zuhali_guest_session_id') || 'guest_' + userKey;
+    fetch(`/api/v1/chat/backup/conversation/${encodeURIComponent(convId)}`, {
+      method: 'DELETE',
+      headers: {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+        'X-Guest-Session-ID': guestId,
+        'X-User-Key': userKey
+      }
+    }).catch((err) => {
+      console.warn('[Backend] Backup purge failed:', err);
+    });
   };
 
   // Send message using Server-Sent Events (SSE) Streaming

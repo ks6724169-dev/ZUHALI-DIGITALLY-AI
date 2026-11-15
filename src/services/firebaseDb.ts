@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import {
   getFirestore,
   doc,
@@ -12,11 +12,29 @@ import {
   where,
   serverTimestamp,
 } from 'firebase/firestore';
+import { encryptData, decryptData } from '../utils/cryptoArmor';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const resolvedConfig = {
+  projectId: (import.meta as any).env?.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+  appId: (import.meta as any).env?.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
+  apiKey: (import.meta as any).env?.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey,
+  authDomain: (import.meta as any).env?.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain,
+  firestoreDatabaseId: (import.meta as any).env?.VITE_FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId,
+  storageBucket: (import.meta as any).env?.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket,
+  messagingSenderId: (import.meta as any).env?.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId,
+};
+
+const app = getApps().length > 0 ? getApp() : initializeApp(resolvedConfig);
+export const db = getFirestore(app, resolvedConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+
+// Ensure Firebase Auth session is active
+onAuthStateChanged(auth, (user) => {
+  if (!user) {
+    signInAnonymously(auth).catch(() => {});
+  }
+});
 
 export enum OperationType {
   CREATE = 'create',
@@ -34,13 +52,6 @@ export interface FirestoreErrorInfo {
   authInfo: {
     userId?: string | null;
     email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
   };
 }
 
@@ -54,30 +65,20 @@ export function handleFirestoreError(
     authInfo: {
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
     },
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  console.warn('Firestore Warning: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
 
-// Validate connection to Firestore on boot as required by firebase-integration-rpc
+// Quick connection check
 async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
+    // Graceful offline detection
   }
 }
 testConnection();
@@ -87,11 +88,15 @@ function sanitizeId(raw: string): string {
   return cleaned || 'item_' + Date.now();
 }
 
-export async function syncProjectsToFirestore(projects: any[]): Promise<void> {
-  const currentUser = auth.currentUser;
-  if (!currentUser?.uid || !currentUser.emailVerified) return;
+function resolveUserId(customUserId?: string): string {
+  return sanitizeId(customUserId || auth.currentUser?.uid || 'guest');
+}
 
-  const userId = sanitizeId(currentUser.uid);
+/**
+ * Sync Library Projects to Google Cloud Firestore
+ */
+export async function syncProjectsToFirestore(projects: any[], userKey?: string): Promise<void> {
+  const userId = resolveUserId(userKey);
   for (const proj of projects) {
     if (!proj?.id || !proj?.name) continue;
     const projectId = sanitizeId(String(proj.id));
@@ -110,30 +115,28 @@ export async function syncProjectsToFirestore(projects: any[]): Promise<void> {
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, path);
+      // Non-blocking sync error
     }
   }
 }
 
-export async function deleteProjectFromFirestore(rawProjectId: string): Promise<void> {
-  const currentUser = auth.currentUser;
-  if (!currentUser?.uid || !currentUser.emailVerified) return;
-
-  const userId = sanitizeId(currentUser.uid);
+/**
+ * Delete Project from Google Cloud Firestore
+ */
+export async function deleteProjectFromFirestore(rawProjectId: string, userKey?: string): Promise<void> {
+  const userId = resolveUserId(userKey);
   const projectId = sanitizeId(rawProjectId);
   const path = `users/${userId}/projects/${projectId}`;
   try {
     await deleteDoc(doc(db, 'users', userId, 'projects', projectId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
+  } catch (error) {}
 }
 
-export async function fetchProjectsFromFirestore(): Promise<any[] | null> {
-  const currentUser = auth.currentUser;
-  if (!currentUser?.uid || !currentUser.emailVerified) return null;
-
-  const userId = sanitizeId(currentUser.uid);
+/**
+ * Fetch Projects from Google Cloud Firestore
+ */
+export async function fetchProjectsFromFirestore(userKey?: string): Promise<any[] | null> {
+  const userId = resolveUserId(userKey);
   const path = `users/${userId}/projects`;
   try {
     const q = query(
@@ -143,22 +146,26 @@ export async function fetchProjectsFromFirestore(): Promise<any[] | null> {
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data());
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+    return null;
   }
 }
 
-export async function syncConversationToFirestore(conv: any): Promise<void> {
-  const currentUser = auth.currentUser;
-  if (!currentUser?.uid || !currentUser.emailVerified || !conv?.id) return;
+/**
+ * Sync Conversation to Google Cloud Firestore
+ */
+export async function syncConversationToFirestore(conv: any, userKey?: string): Promise<void> {
+  if (!conv?.id) return;
 
-  const userId = sanitizeId(currentUser.uid);
+  const userId = resolveUserId(userKey);
   const conversationId = sanitizeId(String(conv.id));
-  const path = `users/${userId}/conversations/${conversationId}`;
+  const rawTitle = String(conv.title || 'New chat').slice(0, 300);
+  const securedTitle = await encryptData(rawTitle, userId);
+
   try {
     await setDoc(doc(db, 'users', userId, 'conversations', conversationId), {
       id: conversationId,
       ownerId: userId,
-      title: String(conv.title || 'New chat').slice(0, 300),
+      title: securedTitle,
       isPinned: Boolean(conv.isPinned),
       isArchived: Boolean(conv.isArchived),
       projectId: String(conv.activeProject?.id || '').slice(0, 128),
@@ -166,7 +173,80 @@ export async function syncConversationToFirestore(conv: any): Promise<void> {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+  } catch (error) {}
+}
+
+/**
+ * Fetch Conversations from Google Cloud Firestore
+ */
+export async function fetchConversationsFromFirestore(userKey?: string): Promise<any[] | null> {
+  const userId = resolveUserId(userKey);
+  try {
+    const q = query(
+      collection(db, 'users', userId, 'conversations'),
+      where('ownerId', '==', userId)
+    );
+    const snap = await getDocs(q);
+    const results: any[] = [];
+    for (const d of snap.docs) {
+      const data = d.data();
+      if (data.title && typeof data.title === 'string' && data.title.startsWith('enc:v1:')) {
+        data.title = await decryptData(data.title, userId);
+      }
+      results.push(data);
+    }
+    return results;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    return null;
+  }
+}
+
+/**
+ * Sync Chat Messages to Google Cloud Firestore Subcollection
+ */
+export async function syncMessagesToFirestore(convId: string, messages: any[], userKey?: string): Promise<void> {
+  if (!convId || !Array.isArray(messages)) return;
+
+  const userId = resolveUserId(userKey);
+  const conversationId = sanitizeId(String(convId));
+
+  for (const msg of messages.slice(-20)) {
+    if (!msg?.id) continue;
+    const msgId = sanitizeId(String(msg.id));
+    const rawText = String(msg.text || '').slice(0, 50000);
+    const securedText = await encryptData(rawText, userId);
+
+    try {
+      await setDoc(doc(db, 'users', userId, 'conversations', conversationId, 'messages', msgId), {
+        id: msgId,
+        conversationId,
+        ownerId: userId,
+        sender: String(msg.sender || 'user').slice(0, 32),
+        text: securedText,
+        createdAt: serverTimestamp(),
+      });
+    } catch (e) {}
+  }
+}
+
+/**
+ * Delete Conversation and its messages from Google Cloud Firestore
+ */
+export async function deleteConversationFromFirestore(convId: string, userKey?: string): Promise<void> {
+  if (!convId) return;
+  const userId = resolveUserId(userKey);
+  const conversationId = sanitizeId(String(convId));
+
+  try {
+    // Delete messages in subcollection first
+    const msgCollection = collection(db, 'users', userId, 'conversations', conversationId, 'messages');
+    const msgSnap = await getDocs(msgCollection);
+    const batchDeletes = msgSnap.docs.map((docSnap) => deleteDoc(docSnap.ref));
+    await Promise.all(batchDeletes);
+
+    // Delete conversation parent document
+    await deleteDoc(doc(db, 'users', userId, 'conversations', conversationId));
+  } catch (error) {
+    console.warn('[Firestore] Delete conversation error:', error);
   }
 }

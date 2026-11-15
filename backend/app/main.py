@@ -18,12 +18,46 @@ app.add_middleware(
     allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:[0-9]+)?|https://([a-z0-9-]+\.)+run\.app",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-Guest-Session-ID", "X-User-Key", "Accept"],
 )
 
-# Security Headers Middleware
+# Rate Limiting State (Sliding Window in-memory)
+import time
+from collections import defaultdict
+
+_RATE_LIMIT_STORE = defaultdict(list)
+
+# Security Headers & Rate Limiting Middleware
 @app.middleware("http")
-async def add_security_headers(request: Request, call_next):
+async def security_and_rate_limit_middleware(request: Request, call_next):
+    # 1. Rate Limiting Protection (Anti-Abuse & Cost-Spike Guard)
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    now = time.time()
+    path = request.url.path
+
+    # Chat stream has strict limit (60/min), other endpoints (240/min)
+    limit = 60 if "/chat/stream" in path else 240
+    window = 60.0  # 60 seconds
+
+    # Clean up older timestamps for this client IP
+    timestamps = [t for t in _RATE_LIMIT_STORE[client_ip] if now - t < window]
+    if len(timestamps) >= limit:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Rate limit exceeded. Too many requests. Please slow down."},
+            headers={"Retry-After": "60"}
+        )
+
+    timestamps.append(now)
+    _RATE_LIMIT_STORE[client_ip] = timestamps
+
+    # Periodic cleanup of empty or stale IPs
+    if len(_RATE_LIMIT_STORE) > 5000:
+        stale_keys = [k for k, v in _RATE_LIMIT_STORE.items() if not v or (now - v[-1] > window)]
+        for k in stale_keys[:1000]:
+            del _RATE_LIMIT_STORE[k]
+
+    # 2. Process Request & Attach Hardened Security Headers
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"

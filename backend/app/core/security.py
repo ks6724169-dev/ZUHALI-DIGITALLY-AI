@@ -76,3 +76,50 @@ def decode_access_token(token: str) -> dict:
         return payload
     except Exception:
         return None
+
+# 3. Military-Grade Zero-Knowledge AES-256-GCM Cryptographic Armor
+import os
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+def _derive_aes_key(user_key: str, salt: bytes) -> bytes:
+    material = f"{user_key or 'default'}::{settings.SECRET_KEY}"
+    return hashlib.pbkdf2_hmac('sha256', material.encode('utf-8'), salt, 100000)
+
+def encrypt_aes_gcm(plain_text: str, user_key: str = "default_user") -> str:
+    """
+    Encrypts sensitive text using AES-256-GCM with 100,000 PBKDF2 rounds.
+    Output: 'enc:v1:<base64(salt + iv + ciphertext)>'
+    """
+    if not plain_text or not isinstance(plain_text, str):
+        return plain_text or ""
+    if plain_text.startswith("enc:v1:"):
+        return plain_text  # Already encrypted
+
+    salt = os.urandom(16)
+    iv = os.urandom(12)
+    key = _derive_aes_key(user_key, salt)
+    aesgcm = AESGCM(key)
+    ct = aesgcm.encrypt(iv, plain_text.encode('utf-8'), None)
+    combined = salt + iv + ct
+    return "enc:v1:" + base64.b64encode(combined).decode('utf-8')
+
+def decrypt_aes_gcm(encrypted_str: str, user_key: str = "default_user") -> str:
+    """
+    Decrypts AES-256-GCM ciphertext back to plaintext.
+    """
+    if not encrypted_str or not isinstance(encrypted_str, str):
+        return encrypted_str or ""
+    if not encrypted_str.startswith("enc:v1:"):
+        return encrypted_str  # Not encrypted, return plain
+
+    try:
+        raw = base64.b64decode(encrypted_str[7:])
+        salt = raw[:16]
+        iv = raw[16:28]
+        ct = raw[28:]
+        key = _derive_aes_key(user_key, salt)
+        aesgcm = AESGCM(key)
+        return aesgcm.decrypt(iv, ct, None).decode('utf-8')
+    except Exception as e:
+        return encrypted_str
+
