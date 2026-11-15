@@ -19,13 +19,20 @@ const scryptAsync = promisify(crypto.scrypt);
 
 dotenv.config();
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
 // Dynamically read environment variable from process.env or .env file on disk
 function getDynamicEnv(keyName: string): string {
   if (process.env[keyName]?.trim()) {
     return process.env[keyName]!.trim();
   }
   try {
-    const envPaths = ['.env', '.env.local'];
+    const envPaths = [
+      path.resolve(__dirname, '.env'),
+      path.resolve(__dirname, '.env.local'),
+      path.resolve(__dirname, 'backend', '.env')
+    ];
     for (const p of envPaths) {
       if (fs.existsSync(p)) {
         const lines = fs.readFileSync(p, 'utf-8').split('\n');
@@ -45,9 +52,6 @@ function getDynamicEnv(keyName: string): string {
   return '';
 }
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
 const app = express();
 const PORT = 3000;
 app.set('trust proxy', 1);
@@ -61,9 +65,10 @@ if (!getDynamicEnv('SECRET_KEY')) {
 }
 
 // ------------------------------------------------------------------
-// Hybrid Microservices Configuration: Python AI Brain on Port 8000
+// Hybrid Microservices Configuration: Python AI Brain on Port 8001
+// (Port 8000 is reserved by AI Studio control-plane-api)
 // ------------------------------------------------------------------
-let PYTHON_BACKEND_PORT = Number(process.env.PYTHON_BACKEND_PORT || 8000);
+let PYTHON_BACKEND_PORT = Number(process.env.PYTHON_BACKEND_PORT || 8001);
 const getPythonBackendUrl = () => process.env.PYTHON_BACKEND_URL || `http://127.0.0.1:${PYTHON_BACKEND_PORT}`;
 let pythonProcess: ChildProcess | null = null;
 let pythonRestartTimestamps: number[] = [];
@@ -217,7 +222,9 @@ app.use(
   helmet({
     contentSecurityPolicy: false,
     frameguard: false,
-    crossOriginEmbedderPolicy: false
+    crossOriginEmbedderPolicy: false,
+    crossOriginOpenerPolicy: false,
+    crossOriginResourcePolicy: false
   })
 );
 
@@ -806,6 +813,8 @@ const chatStreamSchema = z.object({
   attachment: z.any().nullable().optional().default(null),
   attachments: z.array(z.any()).max(10).nullable().optional().default(null),
   developer_mode: z.boolean().optional().default(false),
+  artifact_mode: z.boolean().optional().default(false),
+  artifact_sub_mode: z.string().max(60).optional().default('default'),
   project_title: z.string().max(120).nullable().optional().default(null),
   project_name: z.string().max(120).nullable().optional().default(null),
   user_email: z.string().max(254).nullable().optional().default(null)
@@ -836,6 +845,14 @@ app.post('/api/v1/chat/stream', chatLimiter, async (req: Request, res: Response)
     clientClosed = true;
     streamAbortController.abort();
   });
+  req.on('error', () => {
+    clientClosed = true;
+    streamAbortController.abort();
+  });
+  res.on('error', () => {
+    clientClosed = true;
+    streamAbortController.abort();
+  });
 
   const {
     message,
@@ -845,6 +862,8 @@ app.post('/api/v1/chat/stream', chatLimiter, async (req: Request, res: Response)
     attachment,
     attachments,
     developer_mode,
+    artifact_mode,
+    artifact_sub_mode,
     project_title,
     project_name,
     user_email
@@ -918,6 +937,8 @@ app.post('/api/v1/chat/stream', chatLimiter, async (req: Request, res: Response)
             mode: (mode || model || 'medium').toLowerCase(),
             messages: messages || [],
             developer_mode: !!developer_mode,
+            artifact_mode: !!artifact_mode,
+            artifact_sub_mode: artifact_sub_mode || 'default',
             project_name: project_name || '',
             project_title: project_title || '',
             user_email: effectiveUserEmail || '',
@@ -994,6 +1015,39 @@ app.post('/api/v1/chat/stream', chatLimiter, async (req: Request, res: Response)
   const geminiKey = (getDynamicEnv('GEMINI_API_KEY') || getDynamicEnv('API_KEY') || '').trim();
 
   // 1. Primary: Groq API with GPT-OSS 120B (openai/gpt-oss-120b)
+  const terminalPromptRule = `AI DEVELOPER TERMINAL EXECUTION (ACTIVE WHEN USER ASKS TO RUN A COMMAND):
+- Whenever the user asks you to run/execute a terminal command, test a script (e.g. node, python3, bash, ls, pwd, cat, mkdir, touch, grep, npm), or perform file operations via the Linux terminal, output a \`:::terminal\` block:
+:::terminal{command="python3 main.py" title="Executing Python Script"}
+:::
+- Our app automatically syncs all project files into the Linux sandbox and executes your \`:::terminal{command="..."}\` command live, displaying real stdout/stderr output in chat and inside the Xterm.js terminal.`;
+
+  const artifactPromptSection = artifact_mode
+    ? `LIBRECHAT & CLAUDE ARTIFACTS IDE MODE (ACTIVE — APP BUILDER, FILE CREATE/WRITE/EDIT & LIVE PREVIEW):
+- The user has explicitly selected Artifacts Mode in the input box${artifact_sub_mode && artifact_sub_mode !== 'default' ? ` (${artifact_sub_mode})` : ''}.
+- APP & WEBSITE CREATION: When the user asks to build an app, website, dashboard, game, tool, or UI, ALWAYS wrap the complete deliverable inside an artifact block so it opens in the Live Preview, CodeMirror 6 Editor, and Xterm.js Terminal:
+:::artifact{identifier="my-app" type="text/html" title="index.html"}
+\`\`\`\`
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>App</title><style>/* CSS */</style></head>
+<body>
+<!-- Complete self-contained HTML/CSS/JS app -->
+<script>// JS logic</script>
+</body>
+</html>
+\`\`\`\`
+:::
+- FILE CREATE, WRITE & CONTINUITY RULE (VERY IMPORTANT):
+  * When the user is building an app across multiple messages in the same chat (for example, first asking for a "Landing Page" and then asking "now make the Login Page" or "add a Dashboard"), DO NOT create a separate disconnected HTML file unless the user explicitly asks for a separate file!
+  * Instead, REUSE the exact same \`identifier\` and \`title\` from your previous artifact in the conversation and integrate the new screen (e.g., Landing Page + Login Modal/View + Dashboard with working navigation buttons) into the SAME complete app so the user can navigate between Landing Page and Login Page inside one unified Live Preview, and view the changes in CodeMirror Diff View.
+  * Only create multiple separate \`:::artifact\` files when the user explicitly asks for separate files (e.g., separate \`styles.css\`, \`app.js\`, \`main.py\`, or "अलग फ़ाइल में बनाओ").
+- Supported artifact types: 'text/html' (interactive HTML5/CSS3/JS app), 'application/vnd.react' (React JSX component), 'text/css' (CSS file), 'text/javascript' (JS/Node file), 'text/x-python' (Python script), 'image/svg+xml' (SVG graphic), 'application/vnd.mermaid' (diagram), 'text/markdown' (Markdown document).
+${terminalPromptRule}`
+    : `CODE OUTPUT RULE (ARTIFACTS MODE IS OFF):
+- Artifacts Mode is NOT selected. You MUST NEVER output \`:::artifact{...}\` blocks or \`:::\` artifact tags under any circumstances (even if earlier messages in conversation history used \`:::artifact\`).
+- Whenever the user asks for code (HTML, CSS, JavaScript, React, Python, SQL, etc.), ALWAYS write the code directly inline in the chat inside standard Markdown fenced code blocks (e.g. \`\`\`html, \`\`\`jsx, \`\`\`javascript, \`\`\`python).
+${terminalPromptRule}`;
+
   if (groqKey) {
     const systemInstruction = `You are Rhynia G1, a thoughtful AI workspace assistant created by Zuhali.
 
@@ -1021,6 +1075,21 @@ explanation: Explanation for the correct answer.
 - WHEN THE USER ASKS FOR ANY 3D IMAGE, 3D MODEL, 3D OBJECT, 3RD IMAGE, OR 360° ROTATING VIEW (e.g. "3D image", "3rd image", "3D DNA", "3D cylinder", "3D cube", "3D sphere", "3D car", "3D solar system", "3D molecule", "3D house", "3D robot", etc.):
   - NEVER generate HTML (\`<!DOCTYPE html>\`, \`<html>\`, \`<head>\`, \`<body>\`, \`<script>\` tags) and NEVER tell the user to copy-paste code into an \`.html\` file! Our app executes Three.js JavaScript code directly and renders the live 3D WebGL model automatically in the chat.
   - ALWAYS write direct Three.js JavaScript code ONLY inside a \`\`\`threejs code block using \`THREE\` and \`OrbitControls\` directly in scope.
+
+DOWNLOADABLE FILE GENERATION GUIDELINES (ALL EXTENSIONS):
+- ONLY WHEN THE USER EXPLICITLY ASKS TO CREATE, GENERATE, EXPORT, OR DOWNLOAD A FILE (.pdf, .zip, .docx, .doc, .rtf, .xlsx, .xls, .ods, .csv, .pptx, .txt, .md, .json, .xml, .yaml, .yml, .sql, .sh, .py, .java, .c, .cpp, .php, .html, .css, .js, .jsx, .ts, .tsx, .svg, .png, .jpg, .webp, .ico, .mmd), output a \`:::file{name="exact-filename.ext"}\` block directly in the chat:
+:::file{name="report.pdf" title="Short description"}
+content here...
+:::
+- Rules per extension inside :::file{...}:
+  * .pdf, .docx, .doc, .rtf, .txt, .md: Write clean structured Markdown (# headings, bullets, bold, Markdown tables | a | b |) — our app compiles it into a real downloadable PDF/Word/RTF file.
+  * .xlsx, .xls, .ods, .csv: Write CSV rows, a Markdown table, or JSON {"sheets":[{"name":"Sheet1","rows":[["Col1","Col2"],["Val1","Val2"]]}]} — our app builds a real spreadsheet.
+  * .pptx: Write JSON {"title":"Deck Title","subtitle":"Subtitle","slides":[{"title":"Slide 1","bullets":["Point 1","Point 2"]}]} or slides separated by --- with ## Slide Title and bullets — our app builds a real .pptx presentation.
+  * .zip: Write JSON {"files":[{"path":"index.html","content":"..."},{"path":"app.js","content":"..."}]} — our app builds a real .zip archive.
+  * .svg, .png, .jpg, .jpeg, .webp, .ico: Write complete valid <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">...</svg> — our app rasterizes it into PNG/JPG/WEBP/ICO.
+  * For normal coding questions where the user didn't ask for a downloadable file and Artifacts is OFF, use standard Markdown \`\`\` fenced code blocks in chat.
+
+${artifactPromptSection}
 - Use bold section headers (###), bullet points, and clean structured markdown for text responses.`;
 
     const formattedMessages = [
@@ -1145,7 +1214,10 @@ FORMATTING & TABLE GUIDELINES:
 INTERACTIVE QUIZ & FLASHCARD GUIDELINES:
 - WHEN THE USER ASKS FOR A QUIZ, MOCK TEST, MCQ, FLASH CARD, OR PRACTICE QUESTIONS, ALWAYS format them using a \`\`\`quiz block (title, subtitle, Q1:, category:, A), B) [correct], C), D), explanation:) so the app renders interactive clickable cards.
 3D OBJECTS & SHAPES GUIDELINES (DIRECT THREE.JS ONLY - NO HTML):
-- WHEN THE USER ASKS FOR ANY 3D IMAGE, 3D MODEL, OR 3D OBJECT, NEVER generate HTML tags. ALWAYS write direct Three.js JavaScript code ONLY inside a \`\`\`threejs code block using THREE and OrbitControls directly in scope.`
+- WHEN THE USER ASKS FOR ANY 3D IMAGE, 3D MODEL, OR 3D OBJECT, NEVER generate HTML tags. ALWAYS write direct Three.js JavaScript code ONLY inside a \`\`\`threejs code block using THREE and OrbitControls directly in scope.
+DOWNLOADABLE FILE GENERATION GUIDELINES:
+- WHEN THE USER EXPLICITLY ASKS TO CREATE/DOWNLOAD A FILE (.pdf, .zip, .docx, .doc, .rtf, .xlsx, .xls, .ods, .csv, .pptx, .txt, .md, .json, .xml, .yaml, .sql, .sh, .py, .java, .cpp, .php, .html, .css, .js, .svg, .png, .jpg, .webp, .ico), output \`:::file{name="filename.ext"}\n...\n:::\` (Markdown for pdf/docx/doc/rtf/txt/md; JSON {"sheets":[...]} or CSV/table for xlsx/xls/ods/csv; JSON {"title":"...","slides":[...]} for pptx; JSON {"files":[...]} for zip; valid <svg> for svg/png/jpg/webp/ico).
+${artifactPromptSection}`
             }
           });
           for await (const chunk of responseStream) {
@@ -1230,8 +1302,15 @@ app.get('/api/v1/chat/project/files', async (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Valid project_name required' });
   }
 
-  const rawIdentity = auth.authenticated ? auth.email : 'guest_zuhali_ai';
-  const userKey = rawIdentity ? String(rawIdentity).toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guest_zuhali_ai';
+  const guestHeader = typeof req.headers['x-guest-session-id'] === 'string'
+    ? req.headers['x-guest-session-id'].trim()
+    : (typeof req.query.guest_session_id === 'string' ? req.query.guest_session_id.trim() : '');
+  const safeGuestId = /^[a-zA-Z0-9_-]{8,64}$/.test(guestHeader) ? `guest_${guestHeader.toLowerCase()}` : 'guest_developer';
+
+  const userKey = auth.authenticated && auth.email
+    ? auth.email.toLowerCase().replace(/[^a-z0-9]/g, '_')
+    : safeGuestId;
+
   const targetDir = resolveSafeProjectPath(userKey, project_name);
   if (!targetDir) {
     return res.status(400).json({ error: 'Invalid project path' });
@@ -1290,7 +1369,12 @@ app.delete('/api/v1/chat/project', async (req: Request, res: Response) => {
     return res.status(400).json({ detail: 'Valid project_name is required.' });
   }
 
-  const effectiveEmail = auth.authenticated ? auth.email! : 'guest_developer';
+  const guestHeader = typeof req.headers['x-guest-session-id'] === 'string'
+    ? req.headers['x-guest-session-id'].trim()
+    : (typeof req.query.guest_session_id === 'string' ? req.query.guest_session_id.trim() : '');
+  const safeGuestId = /^[a-zA-Z0-9_-]{8,64}$/.test(guestHeader) ? `guest_${guestHeader.toLowerCase()}` : 'guest_developer';
+
+  const effectiveEmail = auth.authenticated ? auth.email! : safeGuestId;
   const isPyUp = await checkPythonBackendHealth();
   if (isPyUp) {
     try {
@@ -1298,8 +1382,13 @@ app.delete('/api/v1/chat/project', async (req: Request, res: Response) => {
         project_name,
         user_email: effectiveEmail
       });
+      const headers: Record<string, string> = {};
+      if (req.headers.authorization) headers['Authorization'] = req.headers.authorization;
+      if (guestHeader) headers['X-Guest-Session-ID'] = guestHeader;
+
       const pyRes = await fetch(`${getPythonBackendUrl()}/api/v1/chat/project?${q.toString()}`, {
         method: 'DELETE',
+        headers,
         signal: AbortSignal.timeout(10000)
       });
       if (pyRes.ok) {
@@ -1309,7 +1398,10 @@ app.delete('/api/v1/chat/project', async (req: Request, res: Response) => {
     } catch (e) {}
   }
 
-  const userKey = effectiveEmail.toLowerCase().replace(/[^a-z0-9]/g, '_');
+  const userKey = auth.authenticated && auth.email
+    ? auth.email.toLowerCase().replace(/[^a-z0-9]/g, '_')
+    : safeGuestId;
+
   const safePath = resolveSafeProjectPath(userKey, project_name);
   if (safePath) {
     await fs.promises.rm(safePath, { recursive: true, force: true }).catch(() => {});
@@ -1329,7 +1421,12 @@ app.patch('/api/v1/chat/project/rename', async (req: Request, res: Response) => 
     return res.status(400).json({ detail: 'Valid old_name and new_name are required.' });
   }
 
-  const effectiveEmail = auth.authenticated ? auth.email! : 'guest_developer';
+  const guestHeader = typeof req.headers['x-guest-session-id'] === 'string'
+    ? req.headers['x-guest-session-id'].trim()
+    : (typeof req.query.guest_session_id === 'string' ? req.query.guest_session_id.trim() : '');
+  const safeGuestId = /^[a-zA-Z0-9_-]{8,64}$/.test(guestHeader) ? `guest_${guestHeader.toLowerCase()}` : 'guest_developer';
+
+  const effectiveEmail = auth.authenticated ? auth.email! : safeGuestId;
   const isPyUp = await checkPythonBackendHealth();
   if (isPyUp) {
     try {
@@ -1338,9 +1435,13 @@ app.patch('/api/v1/chat/project/rename', async (req: Request, res: Response) => 
         new_name,
         user_email: effectiveEmail
       });
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (req.headers.authorization) headers['Authorization'] = req.headers.authorization;
+      if (guestHeader) headers['X-Guest-Session-ID'] = guestHeader;
+
       const pyRes = await fetch(`${getPythonBackendUrl()}/api/v1/chat/project/rename?${q.toString()}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         signal: AbortSignal.timeout(10000)
       });
       if (pyRes.ok) {
@@ -1350,7 +1451,10 @@ app.patch('/api/v1/chat/project/rename', async (req: Request, res: Response) => 
     } catch (e) {}
   }
 
-  const userKey = effectiveEmail.toLowerCase().replace(/[^a-z0-9]/g, '_');
+  const userKey = auth.authenticated && auth.email
+    ? auth.email.toLowerCase().replace(/[^a-z0-9]/g, '_')
+    : safeGuestId;
+
   const oldPath = resolveSafeProjectPath(userKey, old_name);
   const newPath = resolveSafeProjectPath(userKey, new_name);
   if (oldPath && newPath) {
@@ -1358,6 +1462,442 @@ app.patch('/api/v1/chat/project/rename', async (req: Request, res: Response) => 
   }
   return res.json({ status: 'success', message: `Project renamed to '${new_name}'` });
 });
+
+// ------------------------------------------------------------------
+// Option A: Sandboxed Developer Terminal API (User + AI Ready)
+// ------------------------------------------------------------------
+const terminalSyncSchema = z.object({
+  project_name: z.string().trim().min(1).max(80).optional(),
+  files: z.array(
+    z.object({
+      path: z.string().trim().min(1).max(240),
+      content: z.string().max(1024 * 1024)
+    })
+  ).max(100)
+});
+
+const terminalExecSchema = z.object({
+  project_name: z.string().trim().min(1).max(80).optional(),
+  command: z.string().trim().min(1).max(2000),
+  cwd: z.string().trim().max(300).optional(),
+  files: z.array(
+    z.object({
+      path: z.string().trim().min(1).max(240),
+      content: z.string().max(512 * 1024)
+    })
+  ).max(100).optional()
+});
+
+function getTerminalProjectContext(req: Request, rawProjectName?: string) {
+  const auth = extractAuthContext(req);
+  if (auth.invalidToken) {
+    return { errorStatus: 401, errorMsg: 'Invalid or expired authentication token.' } as const;
+  }
+
+  const guestHeader = typeof req.headers['x-guest-session-id'] === 'string'
+    ? req.headers['x-guest-session-id'].trim()
+    : (typeof req.query.guest_session_id === 'string' ? req.query.guest_session_id.trim() : '');
+  const safeGuestId = /^[a-zA-Z0-9_-]{8,64}$/.test(guestHeader)
+    ? `guest_${guestHeader.toLowerCase()}`
+    : 'guest_developer';
+
+  const userKey = auth.authenticated && auth.email
+    ? auth.email.toLowerCase().replace(/[^a-z0-9]/g, '_')
+    : safeGuestId;
+
+  const projectName = sanitizeProjectName(rawProjectName || 'zuhali-project') || 'zuhali-project';
+  const projectDir = resolveSafeProjectPath(userKey, projectName);
+  if (!projectDir) {
+    return { errorStatus: 400, errorMsg: 'Invalid project sandbox path.' } as const;
+  }
+
+  return { userKey, projectName, projectDir } as const;
+}
+
+function resolveSandboxSubpath(projectDir: string, currentRelCwd: string, targetRel?: string): { absPath: string; relPath: string } | null {
+  const base = path.resolve(projectDir);
+  const cleanCurrent = String(currentRelCwd || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const start = cleanCurrent && cleanCurrent !== '.' ? path.resolve(base, cleanCurrent) : base;
+  if (start !== base && !start.startsWith(base + path.sep)) return null;
+
+  let candidate = start;
+  if (typeof targetRel === 'string' && targetRel.trim()) {
+    const cleanTarget = targetRel.trim().replace(/^~(\/|$)/, '');
+    if (cleanTarget === '' || cleanTarget === '/') {
+      candidate = base;
+    } else if (path.isAbsolute(cleanTarget)) {
+      const stripped = cleanTarget.replace(/^\/+/, '');
+      candidate = path.resolve(base, stripped);
+    } else {
+      candidate = path.resolve(start, cleanTarget);
+    }
+  }
+
+  if (candidate !== base && !candidate.startsWith(base + path.sep)) {
+    return null;
+  }
+  const relPath = path.relative(base, candidate).replace(/\\/g, '/');
+  return { absPath: candidate, relPath };
+}
+
+function isDangerousTerminalCommand(cmd: string): string | null {
+  const normalized = cmd.trim();
+  const blockedPatterns: Array<[RegExp, string]> = [
+    [/\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|--no-preserve-root|--recursive)\s+(\/|~|\$home|\.\.(\/|$)|\*)/i, 'Blocked destructive root deletion command.'],
+    [/\b(mkfs|fdisk|parted|shutdown|reboot|poweroff|halt|init\s+0)\b/i, 'Blocked privileged system command.'],
+    [/:\(\)\s*\{\s*:\|\s*:\s*&\s*\}\s*;?\s*:/, 'Blocked fork bomb pattern.'],
+    [/\bdd\s+if=/i, 'Blocked raw disk write command.'],
+    [/\/etc\/(shadow|passwd|sudoers)/i, 'Blocked access to system authentication files.'],
+    [/(^|\s)(\.\.\/){2,}/, 'Blocked directory traversal outside project sandbox.'],
+    [/\bprintenv\b|\benv\b\s*($|[|;>])|\bset\b\s*($|[|;>])/, 'Blocked environment dump for security protection.']
+  ];
+  for (const [re, reason] of blockedPatterns) {
+    if (re.test(normalized)) return reason;
+  }
+  return null;
+}
+
+async function listSandboxEntries(dirPath: string): Promise<string[]> {
+  try {
+    const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
+    return entries
+      .filter((e) => e.name !== 'node_modules' && e.name !== '.git' && e.name !== '.env')
+      .slice(0, 100)
+      .map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
+  } catch {
+    return [];
+  }
+}
+
+async function readSandboxProjectFiles(
+  sandboxRoot: string
+): Promise<Array<{ path: string; content: string }>> {
+  const result: Array<{ path: string; content: string }> = [];
+  let totalBytes = 0;
+  const MAX_TOTAL = 512 * 1024;
+  const MAX_SINGLE = 128 * 1024;
+  const MAX_FILES = 40;
+
+  const walk = async (currentDir: string, relPrefix: string, depth: number) => {
+    if (depth > 4 || result.length >= MAX_FILES || totalBytes >= MAX_TOTAL) return;
+    let items: fs.Dirent[] = [];
+    try {
+      items = await fs.promises.readdir(currentDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const item of items) {
+      if (result.length >= MAX_FILES || totalBytes >= MAX_TOTAL) break;
+      if (
+        item.name === 'node_modules' ||
+        item.name === '.git' ||
+        item.name === '.env' ||
+        item.name === '__pycache__' ||
+        item.name.startsWith('.DS_Store')
+      ) {
+        continue;
+      }
+      const fullPath = path.join(currentDir, item.name);
+      const relPath = relPrefix ? `${relPrefix}/${item.name}` : item.name;
+      if (item.isSymbolicLink()) continue;
+      if (item.isDirectory()) {
+        await walk(fullPath, relPath, depth + 1);
+      } else if (item.isFile()) {
+        try {
+          const st = await fs.promises.stat(fullPath);
+          if (st.size <= MAX_SINGLE && totalBytes + st.size <= MAX_TOTAL) {
+            const buf = await fs.promises.readFile(fullPath);
+            // Skip binary files containing null bytes
+            if (!buf.includes(0)) {
+              result.push({
+                path: relPath,
+                content: buf.toString('utf-8')
+              });
+              totalBytes += st.size;
+            }
+          }
+        } catch {}
+      }
+    }
+  };
+
+  await walk(sandboxRoot, '', 0);
+  return result;
+}
+
+async function syncFilesToSandbox(
+  sandboxRoot: string,
+  files: Array<{ path: string; content: string }>
+): Promise<number> {
+  let written = 0;
+  for (const file of files) {
+    const cleanRel = String(file.path || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!cleanRel || cleanRel.includes('..') || cleanRel.includes('\0') || cleanRel.startsWith('.env')) {
+      continue;
+    }
+    const targetFile = path.resolve(sandboxRoot, cleanRel);
+    if (!targetFile.startsWith(sandboxRoot + path.sep)) {
+      continue;
+    }
+    await fs.promises.mkdir(path.dirname(targetFile), { recursive: true });
+    await fs.promises.writeFile(targetFile, file.content ?? '', 'utf-8');
+    written++;
+  }
+  return written;
+}
+
+app.post('/api/v1/terminal/sync', async (req: Request, res: Response) => {
+  const ctx = getTerminalProjectContext(req, req.body?.project_name);
+  if ('errorStatus' in ctx) {
+    return res.status(ctx.errorStatus).json({ detail: ctx.errorMsg });
+  }
+
+  const parsed = terminalSyncSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ detail: 'Invalid files payload for terminal sync.' });
+  }
+
+  try {
+    await fs.promises.mkdir(ctx.projectDir, { recursive: true });
+    const syncedCount = await syncFilesToSandbox(ctx.projectDir, parsed.data.files);
+    const entries = await listSandboxEntries(ctx.projectDir);
+    const sandboxFilesData = await readSandboxProjectFiles(ctx.projectDir);
+    return res.json({
+      status: 'success',
+      project_name: ctx.projectName,
+      project: ctx.projectName,
+      synced_count: syncedCount,
+      synced: syncedCount,
+      files: entries,
+      entries,
+      sandboxFilesData
+    });
+  } catch (err: any) {
+    return res.status(500).json({ detail: err?.message || 'Failed to sync project files.' });
+  }
+});
+
+app.post('/api/v1/terminal/exec', chatLimiter, async (req: Request, res: Response) => {
+  const ctx = getTerminalProjectContext(req, req.body?.project_name);
+  if ('errorStatus' in ctx) {
+    return res.status(ctx.errorStatus).json({ detail: ctx.errorMsg });
+  }
+
+  const parsed = terminalExecSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ detail: 'Valid command string is required.' });
+  }
+
+  const rawCommand = parsed.data.command.trim();
+  const relCwd = (parsed.data.cwd || '').replace(/^\/+|\/+$/g, '');
+
+  try {
+    await fs.promises.mkdir(ctx.projectDir, { recursive: true });
+
+    if (Array.isArray(parsed.data.files) && parsed.data.files.length > 0) {
+      await syncFilesToSandbox(ctx.projectDir, parsed.data.files);
+    }
+
+    const cwdResolved = resolveSandboxSubpath(ctx.projectDir, relCwd);
+    if (!cwdResolved) {
+      return res.status(400).json({ detail: 'Invalid working directory.' });
+    }
+    await fs.promises.mkdir(cwdResolved.absPath, { recursive: true });
+
+    const displayCwd = cwdResolved.relPath
+      ? `~/${ctx.projectName}/${cwdResolved.relPath}`
+      : `~/${ctx.projectName}`;
+
+    const dangerReason = isDangerousTerminalCommand(rawCommand);
+    if (dangerReason) {
+      const entries = await listSandboxEntries(cwdResolved.absPath);
+      return res.json({
+        stdout: '',
+        stderr: `Security Policy: ${dangerReason}`,
+        exitCode: 126,
+        cwd: cwdResolved.relPath,
+        displayCwd,
+        files: entries,
+        entries
+      });
+    }
+
+    // Built-in: clear
+    if (rawCommand === 'clear' || rawCommand === 'cls') {
+      const entries = await listSandboxEntries(cwdResolved.absPath);
+      return res.json({
+        stdout: '',
+        stderr: '',
+        exitCode: 0,
+        clear: true,
+        cwd: cwdResolved.relPath,
+        displayCwd,
+        files: entries,
+        entries
+      });
+    }
+
+    // Built-in: help
+    if (rawCommand === 'help') {
+      const entries = await listSandboxEntries(cwdResolved.absPath);
+      return res.json({
+        stdout: [
+          'Zuhali Developer Sandbox Shell (Option A)',
+          '------------------------------------------',
+          'Available tools: ls, cat, pwd, cd, mkdir, touch, echo, grep, find, node, npm, npx, python3, git',
+          'Tips: Use Tab for file autocomplete, Up/Down arrows for history, and "clear" to reset output.'
+        ].join('\n'),
+        stderr: '',
+        exitCode: 0,
+        cwd: cwdResolved.relPath,
+        displayCwd,
+        files: entries,
+        entries
+      });
+    }
+
+    // Built-in: pwd
+    if (rawCommand === 'pwd') {
+      const displayPwd = cwdResolved.relPath
+        ? `/workspace/${ctx.projectName}/${cwdResolved.relPath}`
+        : `/workspace/${ctx.projectName}`;
+      const entries = await listSandboxEntries(cwdResolved.absPath);
+      return res.json({
+        stdout: displayPwd,
+        stderr: '',
+        exitCode: 0,
+        cwd: cwdResolved.relPath,
+        displayCwd,
+        files: entries,
+        entries
+      });
+    }
+
+    // Built-in: cd <target>
+    if (rawCommand === 'cd' || /^cd\s+/.test(rawCommand)) {
+      const targetArg = rawCommand === 'cd' ? '' : rawCommand.slice(3).trim().replace(/^["']|["']$/g, '');
+      const nextCwd = resolveSandboxSubpath(ctx.projectDir, cwdResolved.relPath, targetArg);
+      if (!nextCwd) {
+        const entries = await listSandboxEntries(cwdResolved.absPath);
+        return res.json({
+          stdout: '',
+          stderr: `cd: ${targetArg}: Permission denied (outside sandbox workspace)`,
+          exitCode: 1,
+          cwd: cwdResolved.relPath,
+          displayCwd,
+          files: entries,
+          entries
+        });
+      }
+      const st = await fs.promises.stat(nextCwd.absPath).catch(() => null);
+      if (!st || !st.isDirectory()) {
+        const entries = await listSandboxEntries(cwdResolved.absPath);
+        return res.json({
+          stdout: '',
+          stderr: `cd: ${targetArg}: No such directory`,
+          exitCode: 1,
+          cwd: cwdResolved.relPath,
+          displayCwd,
+          files: entries,
+          entries
+        });
+      }
+      const entries = await listSandboxEntries(nextCwd.absPath);
+      return res.json({
+        stdout: '',
+        stderr: '',
+        exitCode: 0,
+        cwd: nextCwd.relPath,
+        displayCwd: nextCwd.relPath ? `~/${ctx.projectName}/${nextCwd.relPath}` : `~/${ctx.projectName}`,
+        files: entries,
+        entries
+      });
+    }
+
+    // Real sandboxed shell execution
+    const safeEnv: Record<string, string> = {
+      PATH: process.env.PATH || '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+      HOME: ctx.projectDir,
+      PWD: cwdResolved.absPath,
+      LANG: process.env.LANG || 'C.UTF-8',
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      FORCE_COLOR: '1',
+      CLICOLOR_FORCE: '1',
+      NODE_ENV: 'development',
+      PYTHONIOENCODING: 'utf-8'
+    };
+
+    const result = await new Promise<{ stdout: string; stderr: string; exitCode: number; timedOut: boolean }>((resolve) => {
+      const MAX_BYTES = 64 * 1024;
+      let stdout = '';
+      let stderr = '';
+      let timedOut = false;
+      let settled = false;
+
+      const child = spawn('/bin/sh', ['-c', rawCommand], {
+        cwd: cwdResolved.absPath,
+        env: safeEnv,
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+
+      const timer = setTimeout(() => {
+        timedOut = true;
+        try { child.kill('SIGKILL'); } catch {}
+      }, 15000);
+
+      child.stdout?.on('data', (chunk: Buffer) => {
+        if (stdout.length < MAX_BYTES) {
+          stdout += chunk.toString('utf-8').slice(0, MAX_BYTES - stdout.length);
+        }
+      });
+
+      child.stderr?.on('data', (chunk: Buffer) => {
+        if (stderr.length < MAX_BYTES) {
+          stderr += chunk.toString('utf-8').slice(0, MAX_BYTES - stderr.length);
+        }
+      });
+
+      child.on('error', (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ stdout, stderr: err.message || 'Execution failed.', exitCode: 1, timedOut: false });
+      });
+
+      child.on('close', (code) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (timedOut) {
+          stderr = (stderr ? `${stderr}\n` : '') + 'Command timed out after 15 seconds.';
+        }
+        resolve({
+          stdout: stdout.replace(/\n$/, ''),
+          stderr: stderr.replace(/\n$/, ''),
+          exitCode: typeof code === 'number' ? code : (timedOut ? 124 : 0),
+          timedOut
+        });
+      });
+    });
+
+    const filesAfter = await listSandboxEntries(cwdResolved.absPath);
+    const sandboxFilesData = await readSandboxProjectFiles(ctx.projectDir);
+    return res.json({
+      stdout: result.stdout,
+      stderr: result.stderr,
+      exitCode: result.exitCode,
+      cwd: cwdResolved.relPath,
+      displayCwd,
+      files: filesAfter,
+      entries: filesAfter,
+      sandboxFilesData
+    });
+  } catch (err: any) {
+    return res.status(500).json({ detail: err?.message || 'Terminal execution error.' });
+  }
+});
+
 
 app.get('/health', async (req: Request, res: Response) => {
   const pyOk = await checkPythonBackendHealth();
@@ -1415,23 +1955,29 @@ app.post('/api/v1/search/live', chatLimiter, async (req: Request, res: Response)
 });
 
 // ------------------------------------------------------------------
-// Vite Integration (Dev middleware / Static production)
+// Vite Integration (Non-blocking instant port bind + Dev middleware)
 // ------------------------------------------------------------------
+let viteMiddleware: any = null;
 
 if (process.env.NODE_ENV !== 'production') {
-  const { createServer: createViteServer } = await import('vite');
-  const vite = await createViteServer({
-    server: {
-      middlewareMode: true,
-      host: '0.0.0.0',
-      port: PORT,
-      watch: {
-        ignored: ['**/workspace/**', '**/backend/**', '**/.git/**']
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (viteMiddleware) {
+      return viteMiddleware(req, res, next);
+    }
+    // If Vite is still warming up in the first ~300ms, wait briefly then forward
+    const checkInterval = setInterval(() => {
+      if (viteMiddleware) {
+        clearInterval(checkInterval);
+        viteMiddleware(req, res, next);
       }
-    },
-    appType: 'spa'
+    }, 30);
+    setTimeout(() => {
+      clearInterval(checkInterval);
+      if (!viteMiddleware && !res.headersSent) {
+        next();
+      }
+    }, 8000);
   });
-  app.use(vite.middlewares);
 } else {
   app.use(express.static(path.resolve(__dirname, 'dist'), { maxAge: '1d', etag: true }));
   app.get('*', (req: Request, res: Response) => {
@@ -1451,6 +1997,8 @@ app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
 
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`[Zuhali App] Server running at http://0.0.0.0:${PORT}`);
+  console.log(`  ➜  Local:   http://localhost:${PORT}/`);
+  console.log(`  ➜  Network: http://0.0.0.0:${PORT}/`);
 });
 
 server.keepAliveTimeout = 15000;
@@ -1462,3 +2010,28 @@ server.on('clientError', (_err, socket) => {
     socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
   }
 });
+
+if (process.env.NODE_ENV !== 'production') {
+  import('vite')
+    .then(({ createServer: createViteServer }) =>
+      createViteServer({
+        server: {
+          middlewareMode: true,
+          host: '0.0.0.0',
+          port: PORT,
+          hmr: false,
+          watch: {
+            ignored: ['**/workspace/**', '**/backend/**', '**/.git/**', '**/dist/**']
+          }
+        },
+        appType: 'spa'
+      })
+    )
+    .then((vite) => {
+      viteMiddleware = vite.middlewares;
+      console.log(`[Zuhali App] Vite middleware mounted and ready on port ${PORT}`);
+    })
+    .catch((err) => {
+      console.error('[Vite Init Error]:', err);
+    });
+}

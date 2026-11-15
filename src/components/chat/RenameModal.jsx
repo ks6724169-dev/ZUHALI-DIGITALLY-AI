@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { useChat } from '../../context/ChatContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 export default function RenameModal() {
   const { activeRenameModal, setActiveRenameModal, renameChat } = useChat();
+  const { t } = useLanguage();
   const [val, setVal] = useState(activeRenameModal?.currentTitle || '');
 
   if (!activeRenameModal) return null;
@@ -18,13 +20,13 @@ export default function RenameModal() {
   return (
     <div className="modal-backdrop" onClick={() => setActiveRenameModal(null)}>
       <div className="rename-modal" onClick={(e) => e.stopPropagation()}>
-        <h2>Rename chat</h2>
+        <h2>{t('renameChat')}</h2>
         <form onSubmit={handleSave}>
           <input
             value={val}
             onChange={(e) => setVal(e.target.value)}
             autoFocus
-            placeholder="Enter chat name"
+            placeholder={t('enterChatName')}
           />
           <div className="modal-actions">
             <button
@@ -32,10 +34,10 @@ export default function RenameModal() {
               className="cancel-button"
               onClick={() => setActiveRenameModal(null)}
             >
-              Cancel
+              {t('cancel')}
             </button>
             <button type="submit" className="save-button">
-              Save
+              {t('save')}
             </button>
           </div>
         </form>

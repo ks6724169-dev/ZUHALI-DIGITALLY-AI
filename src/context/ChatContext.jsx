@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
 import { useAuth } from './AuthContext';
 import { notifyAICompletion } from '../services/notificationService';
+import { toSpokenText, splitSpeechChunks, detectSpeechLang } from '../utils/speechText';
 
 const ChatContext = createContext();
 
@@ -260,6 +261,8 @@ export function ChatProvider({ children }) {
       id: userMessageId,
       assistant: false,
       text: text.trim(),
+      artifactMode: Boolean(options?.artifactMode),
+      artifactSubMode: options?.artifactSubMode || 'default',
       attachments: attachmentsPayload,
       attachment: rawAttachments[0] ? rawAttachments[0].name : null,
       attachmentType: rawAttachments[0] ? rawAttachments[0].type : null,
@@ -272,6 +275,8 @@ export function ChatProvider({ children }) {
       id: assistantMessageId,
       assistant: true,
       text: '',
+      artifactMode: Boolean(options?.artifactMode),
+      artifactSubMode: options?.artifactSubMode || 'default',
       isStreaming: true,
       feedback: null,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -300,6 +305,8 @@ export function ChatProvider({ children }) {
           conversation_id: targetConvId,
           model: options?.mode || 'medium',
           mode: options?.mode || 'medium',
+          artifact_mode: Boolean(options?.artifactMode),
+          artifact_sub_mode: options?.artifactSubMode || 'default',
           user_email: user?.email || null
         })
       });
@@ -433,7 +440,9 @@ export function ChatProvider({ children }) {
           message: userPrompt,
           messages: historyPayload,
           conversation_id: activeConvId,
-          model: 'zuhali-pro-v1'
+          model: 'zuhali-pro-v1',
+          artifact_mode: Boolean(msgs[index]?.artifactMode ?? msgs[index - 1]?.artifactMode),
+          artifact_sub_mode: msgs[index]?.artifactSubMode || msgs[index - 1]?.artifactSubMode || 'default'
         })
       });
 
@@ -536,13 +545,68 @@ export function ChatProvider({ children }) {
   };
 
   const [speakingMessageId, setSpeakingMessageId] = useState(null);
+  const speechSessionRef = useRef(0);
+  const activeUtteranceRef = useRef(null);
 
   // Stop active speech
   const stopSpeaking = () => {
+    speechSessionRef.current += 1;
+    activeUtteranceRef.current = null;
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
     setSpeakingMessageId(null);
+  };
+
+  const startCleanSpeech = (rawText, messageId = null) => {
+    if (!('speechSynthesis' in window)) return;
+
+    const sessionId = ++speechSessionRef.current;
+    activeUtteranceRef.current = null;
+    window.speechSynthesis.cancel();
+
+    const cleanText = toSpokenText(rawText);
+    const chunks = splitSpeechChunks(cleanText);
+
+    if (chunks.length === 0) {
+      setSpeakingMessageId(null);
+      return;
+    }
+
+    const lang = detectSpeechLang(cleanText);
+    if (messageId !== null) {
+      setSpeakingMessageId(messageId);
+    }
+
+    const speakChunk = (idx) => {
+      if (speechSessionRef.current !== sessionId) return;
+      if (idx >= chunks.length) {
+        activeUtteranceRef.current = null;
+        if (messageId !== null) setSpeakingMessageId(null);
+        return;
+      }
+
+      const utterance = new SpeechSynthesisUtterance(chunks[idx]);
+      utterance.lang = lang;
+      utterance.rate = 1.0;
+      utterance.pitch = 1.0;
+
+      utterance.onend = () => {
+        if (speechSessionRef.current !== sessionId) return;
+        speakChunk(idx + 1);
+      };
+
+      utterance.onerror = () => {
+        if (speechSessionRef.current !== sessionId) return;
+        activeUtteranceRef.current = null;
+        if (messageId !== null) setSpeakingMessageId(null);
+      };
+
+      activeUtteranceRef.current = utterance;
+      window.speechSynthesis.speak(utterance);
+    };
+
+    speakChunk(0);
   };
 
   // Toggle speak / pause response
@@ -555,46 +619,30 @@ export function ChatProvider({ children }) {
       return;
     }
 
-    // Cancel any ongoing speech
-    window.speechSynthesis.cancel();
-
     if (!text) {
-      setSpeakingMessageId(null);
+      stopSpeaking();
       return;
     }
 
-    // Strip code blocks or markup for cleaner TTS audio
-    const cleanText = text.replace(/```[\s\S]*?```/g, 'Code block.').trim();
-
-    const utterance = new SpeechSynthesisUtterance(cleanText || text);
-    utterance.rate = 1.0;
-    utterance.pitch = 1.0;
-
-    utterance.onend = () => {
-      setSpeakingMessageId(null);
-    };
-
-    utterance.onerror = () => {
-      setSpeakingMessageId(null);
-    };
-
-    setSpeakingMessageId(messageId);
-    window.speechSynthesis.speak(utterance);
+    startCleanSpeech(text, messageId);
   };
 
   // Legacy speak handler for compatibility
   const speakResponse = (text) => {
-    if (!('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = 1.0;
-    utterance.pitch = 1.0;
-    window.speechSynthesis.speak(utterance);
+    if (!text) return;
+    startCleanSpeech(text, null);
   };
 
-  // Stop speech if active conversation changes
+  // Stop speech if active conversation changes or component unmounts
   useEffect(() => {
     stopSpeaking();
+    return () => {
+      speechSessionRef.current += 1;
+      activeUtteranceRef.current = null;
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
   }, [activeConvId]);
 
   // Conversation text for copy/share/export
@@ -608,6 +656,7 @@ export function ChatProvider({ children }) {
     <ChatContext.Provider
       value={{
         conversations,
+        messagesMap,
         activeConvId,
         currentConv,
         currentMessages,

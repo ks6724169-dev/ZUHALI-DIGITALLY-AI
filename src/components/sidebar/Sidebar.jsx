@@ -1,12 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  Search, MessageSquare, UserRound, Settings,
-  CreditCard, CircleHelp, LogOut, MoreHorizontal, Pin, FolderKanban,
+  Search, MessageSquare, Settings,
+  CreditCard, CircleHelp, LogOut, Pin, FolderKanban,
   Pencil, Trash2
 } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
 import { useAuth } from '../../context/AuthContext';
-import AiSparkIcon from '../common/AiSparkIcon';
+import { useLanguage } from '../../context/LanguageContext';
+import NewChatIcon from '../common/NewChatIcon';
+import ProfileIcon from '../common/ProfileIcon';
 
 export default function Sidebar({
   isOpen,
@@ -15,7 +17,8 @@ export default function Sidebar({
   onOpenSettings,
   onOpenBilling,
   onOpenHelp,
-  onOpenLibrary
+  onOpenLibrary,
+  onOpenSearch
 }) {
   const {
     conversations,
@@ -27,11 +30,11 @@ export default function Sidebar({
     deleteChat
   } = useChat();
   const { user, logout } = useAuth();
+  const { t } = useLanguage();
 
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [longPressConvId, setLongPressConvId] = useState(null);
+  const [showAllChats, setShowAllChats] = useState(false);
 
   const sidebarTouchStart = useRef(null);
   const longPressTimer = useRef(null);
@@ -59,15 +62,15 @@ export default function Sidebar({
 
   if (!isOpen) return null;
 
-  const filteredChats = conversations.filter((c) =>
-    c.title.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredChats = conversations;
+  const hasMoreChats = filteredChats.length > 5;
+  const visibleChats = showAllChats ? filteredChats : filteredChats.slice(0, 5);
 
   return (
     <>
       <button
         className="sidebar-backdrop"
-        aria-label="Close sidebar"
+        aria-label={t('closeSidebar')}
         onClick={onClose}
       />
       <aside
@@ -80,10 +83,25 @@ export default function Sidebar({
           sidebarTouchStart.current = null;
         }}
       >
-        <div className="chat-sidebar-brand" style={{ padding: '6px 11px 12px', display: 'flex', alignItems: 'center' }}>
-          <span style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-primary, #0f172a)', letterSpacing: '-0.4px' }}>
+        <div
+          className="chat-sidebar-brand"
+          style={{ padding: '6px 4px 12px 11px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+        >
+          <span style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-primary, #0f172a)', letterSpacing: '-0.4px' }}>
             Rhynia
           </span>
+          <button
+            type="button"
+            className="chat-sidebar-search-btn"
+            aria-label={t('searchChats')}
+            title={t('searchChats')}
+            onClick={() => {
+              onClose();
+              onOpenSearch && onOpenSearch();
+            }}
+          >
+            <Search size={21} />
+          </button>
         </div>
 
         <nav className="chat-sidebar-actions" style={{ marginTop: '4px' }}>
@@ -94,8 +112,8 @@ export default function Sidebar({
               onClose();
             }}
           >
-            <AiSparkIcon size={18} />
-            <span>New Chat</span>
+            <NewChatIcon size={21} />
+            <span>{t('newChat')}</span>
           </button>
           <button
             type="button"
@@ -104,27 +122,13 @@ export default function Sidebar({
               onClose();
             }}
           >
-            <FolderKanban size={18} />
-            <span>Library</span>
-          </button>
-          <button type="button" onClick={() => setSearchOpen((v) => !v)}>
-            <Search size={18} />
-            <span>Search</span>
+            <FolderKanban size={21} />
+            <span>{t('library')}</span>
           </button>
         </nav>
 
-        {searchOpen && (
-          <input
-            className="chat-sidebar-search"
-            autoFocus
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search chats"
-          />
-        )}
-
         <div className="chat-sidebar-section" style={{ marginTop: '14px' }}>
-          <div className="chat-sidebar-section-label">RECENT CHATS</div>
+          <div className="chat-sidebar-section-label">{t('recentChats')}</div>
           <div className="chat-sidebar-recent">
             {filteredChats.length === 0 ? (
               <div style={{
@@ -135,13 +139,13 @@ export default function Sidebar({
                 lineHeight: '1.6'
               }}>
                 <MessageSquare size={22} style={{ opacity: 0.35, margin: '0 auto 8px', display: 'block' }} />
-                <span>No saved chats yet</span>
+                <span>{t('noSavedChats')}</span>
                 <div style={{ fontSize: '11px', opacity: 0.7, marginTop: '2px' }}>
-                  Start a new conversation
+                  {t('startNewConv')}
                 </div>
               </div>
             ) : (
-              filteredChats.map((conv) => (
+              visibleChats.map((conv) => (
                 <div key={conv.id} style={{ position: 'relative' }}>
                   <button
                     type="button"
@@ -169,11 +173,10 @@ export default function Sidebar({
                     onMouseUp={() => clearTimeout(longPressTimer.current)}
                     onMouseLeave={() => clearTimeout(longPressTimer.current)}
                   >
-                    <MessageSquare size={15} />
                     <span style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {conv.title}
                     </span>
-                    {conv.isPinned && <Pin size={13} style={{ opacity: 0.7 }} />}
+                    {conv.isPinned && <Pin size={14} style={{ opacity: 0.7 }} />}
                   </button>
 
                   {longPressConvId === conv.id && (
@@ -190,8 +193,8 @@ export default function Sidebar({
                           setActiveRenameModal({ convId: conv.id, currentTitle: conv.title });
                         }}
                       >
-                        <Pencil size={15} />
-                        <span>Rename</span>
+                        <Pencil size={17} />
+                        <span>{t('rename')}</span>
                       </button>
                       <button
                         type="button"
@@ -201,8 +204,8 @@ export default function Sidebar({
                           setLongPressConvId(null);
                         }}
                       >
-                        <Pin size={15} />
-                        <span>{conv.isPinned ? 'Unpin' : 'Pin'}</span>
+                        <Pin size={17} />
+                        <span>{conv.isPinned ? t('unpin') : t('pin')}</span>
                       </button>
                       <button
                         type="button"
@@ -213,13 +216,22 @@ export default function Sidebar({
                           setLongPressConvId(null);
                         }}
                       >
-                        <Trash2 size={15} />
-                        <span>Delete</span>
+                        <Trash2 size={17} />
+                        <span>{t('delete')}</span>
                       </button>
                     </div>
                   )}
                 </div>
               ))
+            )}
+            {hasMoreChats && !showAllChats && (
+              <button
+                type="button"
+                className="chat-sidebar-see-all"
+                onClick={() => setShowAllChats(true)}
+              >
+                {t('seeAllDots')}
+              </button>
             )}
           </div>
         </div>
@@ -232,8 +244,8 @@ export default function Sidebar({
                   {user?.name ? user.name[0].toUpperCase() : 'U'}
                 </span>
                 <div>
-                  <strong>{user?.name || 'Your Account'}</strong>
-                  <small>{user?.email || 'Manage account'}</small>
+                  <strong>{user?.name || t('yourAccount')}</strong>
+                  <small>{user?.email || t('manageAccount')}</small>
                 </div>
               </div>
               <div className="profile-menu-divider" />
@@ -245,8 +257,8 @@ export default function Sidebar({
                   onOpenProfile();
                 }}
               >
-                <UserRound size={16} />
-                <span>Profile</span>
+                <ProfileIcon size={18} />
+                <span>{t('profile')}</span>
               </button>
               <button
                 type="button"
@@ -256,8 +268,8 @@ export default function Sidebar({
                   onOpenSettings();
                 }}
               >
-                <Settings size={16} />
-                <span>Settings</span>
+                <Settings size={18} />
+                <span>{t('settings')}</span>
               </button>
               <button
                 type="button"
@@ -267,8 +279,8 @@ export default function Sidebar({
                   onOpenBilling();
                 }}
               >
-                <CreditCard size={16} />
-                <span>Plan &amp; Billing</span>
+                <CreditCard size={18} />
+                <span>{t('planBilling')}</span>
               </button>
               <button
                 type="button"
@@ -278,8 +290,8 @@ export default function Sidebar({
                   onOpenHelp();
                 }}
               >
-                <CircleHelp size={16} />
-                <span>Help &amp; Support</span>
+                <CircleHelp size={18} />
+                <span>{t('helpSupport')}</span>
               </button>
               <div className="profile-menu-divider" />
               <button
@@ -291,8 +303,8 @@ export default function Sidebar({
                   logout();
                 }}
               >
-                <LogOut size={16} />
-                <span>Log Out</span>
+                <LogOut size={18} />
+                <span>{t('logOut')}</span>
               </button>
             </div>
           )}
@@ -300,15 +312,11 @@ export default function Sidebar({
           <button
             className="chat-sidebar-profile"
             type="button"
-            aria-label="Open account menu"
+            aria-label={t('openAccountMenu')}
             aria-expanded={profileMenuOpen}
             onClick={() => setProfileMenuOpen((v) => !v)}
           >
-            <span className="chat-sidebar-avatar">
-              {user?.name ? user.name[0].toUpperCase() : 'U'}
-            </span>
-            <span className="chat-sidebar-profile-name">{user?.name || 'Profile'}</span>
-            <MoreHorizontal size={18} />
+            <ProfileIcon size={23} />
           </button>
         </div>
       </aside>

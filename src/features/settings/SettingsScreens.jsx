@@ -7,7 +7,8 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
-import { ACCENT_COLORS, LANGUAGES, STORAGE_CATEGORIES } from '../../constants';
+import { useLanguage } from '../../context/LanguageContext';
+import { ACCENT_COLORS } from '../../constants';
 import {
   getNotificationSettings,
   saveNotificationSettings,
@@ -19,38 +20,39 @@ import {
 
 // 1. MAIN SETTINGS SCREEN
 export function SettingsScreen({ onClose, onOpenSubScreen }) {
+  const { t } = useLanguage();
   return (
     <section className="profile-screen settings-screen">
       <header className="profile-screen-header">
-        <button type="button" className="profile-back-button" aria-label="Back" onClick={onClose}>
+        <button type="button" className="profile-back-button" aria-label={t('back')} onClick={onClose}>
           <ArrowLeft size={20} />
         </button>
-        <h1>Settings</h1>
+        <h1>{t('settings')}</h1>
       </header>
       <div className="settings-screen-content">
         <button type="button" className="settings-option" onClick={() => onOpenSubScreen('appearance')}>
           <span className="settings-option-icon"><Palette size={19} /></span>
-          <span><strong>Appearance</strong><small>Light, Dark or System Default &amp; Colors</small></span>
+          <span><strong>{t('settingsAppearance')}</strong><small>{t('settingsAppearanceDesc')}</small></span>
         </button>
         <button type="button" className="settings-option" onClick={() => onOpenSubScreen('language')}>
           <span className="settings-option-icon"><Settings size={19} /></span>
-          <span><strong>General</strong><small>App language &amp; preferences</small></span>
+          <span><strong>{t('settingsGeneral')}</strong><small>{t('settingsGeneralDesc')}</small></span>
         </button>
         <button type="button" className="settings-option" onClick={() => onOpenSubScreen('notifications')}>
           <span className="settings-option-icon"><Bell size={19} /></span>
-          <span><strong>Notifications</strong><small>Notification &amp; sound preferences</small></span>
+          <span><strong>{t('settingsNotifications')}</strong><small>{t('settingsNotificationsDesc')}</small></span>
         </button>
         <button type="button" className="settings-option" onClick={() => onOpenSubScreen('privacy')}>
           <span className="settings-option-icon"><ShieldCheck size={19} /></span>
-          <span><strong>Privacy &amp; Data</strong><small>Chat history and security settings</small></span>
+          <span><strong>{t('settingsPrivacy')}</strong><small>{t('settingsPrivacyDesc')}</small></span>
         </button>
         <button type="button" className="settings-option" onClick={() => onOpenSubScreen('storage')}>
           <span className="settings-option-icon"><Database size={19} /></span>
-          <span><strong>Storage</strong><small>Storage allocation &amp; cleanup</small></span>
+          <span><strong>{t('settingsStorage')}</strong><small>{t('settingsStorageDesc')}</small></span>
         </button>
         <button type="button" className="settings-option" onClick={() => onOpenSubScreen('about')}>
           <span className="settings-option-icon"><Info size={19} /></span>
-          <span><strong>About Zuhali</strong><small>Version 1.0.0 (Production Architecture)</small></span>
+          <span><strong>{t('settingsAbout')}</strong><small>{t('settingsAboutDesc')}</small></span>
         </button>
       </div>
     </section>
@@ -60,12 +62,14 @@ export function SettingsScreen({ onClose, onOpenSubScreen }) {
 // 2. APPEARANCE SCREEN (ChatGPT Modern Popup Card Design)
 export function AppearanceScreen({ onBack }) {
   const { theme, setTheme, accentColor, setAccentColor, currentAccent } = useTheme();
+  const { t } = useLanguage();
   const [themeOpen, setThemeOpen] = useState(false);
   const [accentOpen, setAccentOpen] = useState(false);
   const themeRef = useRef(null);
   const accentRef = useRef(null);
 
   const activeThemeName = theme === 'System Default' ? 'System' : (theme || 'System');
+  const getThemeLabel = (val) => (val === 'Light' ? t('themeLight') : val === 'Dark' ? t('themeDark') : t('themeSystem'));
 
   // Close popup dropdowns on click outside
   useEffect(() => {
@@ -88,10 +92,10 @@ export function AppearanceScreen({ onBack }) {
   return (
     <section className="profile-screen appearance-screen">
       <header className="profile-screen-header">
-        <button type="button" className="profile-back-button" aria-label="Back to settings" onClick={onBack}>
+        <button type="button" className="profile-back-button" aria-label={t('backToSettings')} onClick={onBack}>
           <ArrowLeft size={20} />
         </button>
-        <h1>Appearance</h1>
+        <h1>{t('settingsAppearance')}</h1>
       </header>
 
       <div className="appearance-content">
@@ -108,10 +112,10 @@ export function AppearanceScreen({ onBack }) {
             >
               <div className="chatgpt-settings-row-left">
                 <SunMedium size={20} className="chatgpt-settings-row-icon" />
-                <span className="chatgpt-settings-row-label">Appearance</span>
+                <span className="chatgpt-settings-row-label">{t('settingsAppearance')}</span>
               </div>
               <div className="chatgpt-settings-row-right">
-                <span className="chatgpt-settings-value">{activeThemeName}</span>
+                <span className="chatgpt-settings-value">{getThemeLabel(activeThemeName)}</span>
                 {themeOpen ? <ChevronUp size={16} className="chatgpt-chevron" /> : <ChevronDown size={16} className="chatgpt-chevron" />}
               </div>
             </div>
@@ -120,9 +124,9 @@ export function AppearanceScreen({ onBack }) {
             {themeOpen && (
               <div className="chatgpt-dropdown-menu theme-menu" role="listbox">
                 {[
-                  { label: 'System', value: 'System' },
-                  { label: 'Light', value: 'Light' },
-                  { label: 'Dark', value: 'Dark' }
+                  { label: t('themeSystem'), value: 'System' },
+                  { label: t('themeLight'), value: 'Light' },
+                  { label: t('themeDark'), value: 'Dark' }
                 ].map((item) => {
                   const isSelected = activeThemeName === item.value;
                   return (
@@ -157,7 +161,7 @@ export function AppearanceScreen({ onBack }) {
             >
               <div className="chatgpt-settings-row-left">
                 <Paintbrush size={20} className="chatgpt-settings-row-icon" />
-                <span className="chatgpt-settings-row-label">Accent color</span>
+                <span className="chatgpt-settings-row-label">{t('accentColor')}</span>
               </div>
               <div className="chatgpt-settings-row-right">
                 <span
@@ -198,64 +202,48 @@ export function AppearanceScreen({ onBack }) {
         </div>
 
         {/* Live Preview section */}
-        <div className="appearance-section-label preview-label" style={{ marginTop: '28px' }}>LIVE PREVIEW</div>
+        <div className="appearance-section-label preview-label" style={{ marginTop: '28px' }}>{t('livePreview')}</div>
         <div className={`appearance-chat-preview ${activeThemeName === 'Dark' ? 'preview-dark' : ''}`}>
           <div className="appearance-preview-header">
             <span className="appearance-preview-logo" style={{ background: 'var(--accent-color, #2563eb)' }}><span /></span>
-            <span><strong>Zuhali</strong><small>AI Assistant</small></span>
+            <span><strong>Zuhali</strong><small>{t('aiAssistant')}</small></span>
           </div>
-          <div className="appearance-preview-message">Hello! How can I help you today?</div>
-          <div className="appearance-preview-user" style={{ background: 'var(--accent-color, #2563eb)', color: '#fff' }}>Explain Artificial Intelligence.</div>
-          <small className="appearance-preview-note">Live Preview of your active theme &amp; accent color</small>
+          <div className="appearance-preview-message">{t('previewGreeting')}</div>
+          <div className="appearance-preview-user" style={{ background: 'var(--accent-color, #2563eb)', color: '#fff' }}>{t('previewQuestion')}</div>
+          <small className="appearance-preview-note">{t('previewNote')}</small>
         </div>
       </div>
     </section>
   );
 }
 
-// ChatGPT Style App Language List matching uploaded screenshot
+// App Language options with System default, English & हिन्दी easily reachable at top
 const CHATGPT_LANGUAGES = [
   { id: 'system', name: 'System default' },
-  { id: 'am', name: 'አማርኛ' },
-  { id: 'ar', name: 'العربية' },
-  { id: 'bg', name: 'български' },
-  { id: 'bn', name: 'বাংলা' },
-  { id: 'bs', name: 'bosanski' },
-  { id: 'ca', name: 'català' },
-  { id: 'cs', name: 'čeština' },
-  { id: 'da', name: 'dansk' },
-  { id: 'de', name: 'Deutsch' },
-  { id: 'el', name: 'Ελληνικά' },
   { id: 'en', name: 'English' },
-  { id: 'es', name: 'Español' },
-  { id: 'fr', name: 'Français' },
   { id: 'hi', name: 'हिन्दी' },
-  { id: 'id', name: 'Bahasa Indonesia' },
-  { id: 'it', name: 'Italiano' },
-  { id: 'ja', name: '日本語' },
-  { id: 'ko', name: '한국어' },
+  { id: 'bn', name: 'বাংলা' },
   { id: 'mr', name: 'मराठी' },
-  { id: 'nl', name: 'Nederlands' },
-  { id: 'pl', name: 'Polski' },
-  { id: 'pt', name: 'Português' },
-  { id: 'ro', name: 'Română' },
-  { id: 'ru', name: 'Русский' },
   { id: 'ta', name: 'தமிழ்' },
   { id: 'te', name: 'తెలుగు' },
-  { id: 'tr', name: 'Türkçe' },
-  { id: 'uk', name: 'Українська' },
-  { id: 'ur', name: 'اردو' },
-  { id: 'zh', name: '中文' },
   { id: 'gu', name: 'ગુજરાતી' },
   { id: 'kn', name: 'ಕನ್ನಡ' },
   { id: 'ml', name: 'മലയാളം' },
   { id: 'pa', name: 'ਪੰਜਾਬੀ' },
-  { id: 'sa', name: 'संस्कृतम्' }
+  { id: 'ur', name: 'اردو' },
+  { id: 'sa', name: 'संस्कृतम्' },
+  { id: 'ar', name: 'العربية' },
+  { id: 'de', name: 'Deutsch' },
+  { id: 'es', name: 'Español' },
+  { id: 'fr', name: 'Français' },
+  { id: 'ja', name: '日本語' },
+  { id: 'ko', name: '한국어' },
+  { id: 'zh', name: '中文' }
 ];
 
 // 3. GENERAL SCREEN (ChatGPT App Language Popup Card)
 export function LanguageScreen({ onBack }) {
-  const [selectedLang, setSelectedLang] = useState(() => localStorage.getItem('zuhali_lang') || 'English');
+  const { appLanguage, setAppLanguage, t } = useLanguage();
   const [langOpen, setLangOpen] = useState(false);
   const langRef = useRef(null);
 
@@ -275,18 +263,19 @@ export function LanguageScreen({ onBack }) {
   }, []);
 
   const handleSelectLanguage = (langName) => {
-    setSelectedLang(langName);
-    localStorage.setItem('zuhali_lang', langName);
+    setAppLanguage(langName);
     setLangOpen(false);
   };
+
+  const displayLang = appLanguage === 'System default' ? t('systemDefaultLang') : appLanguage;
 
   return (
     <section className="profile-screen language-screen">
       <header className="profile-screen-header general-screen-header">
-        <button type="button" className="profile-back-button" aria-label="Back to settings" onClick={onBack}>
+        <button type="button" className="profile-back-button" aria-label={t('backToSettings')} onClick={onBack}>
           <ArrowLeft size={20} />
         </button>
-        <h1 className="general-header-title">General</h1>
+        <h1 className="general-header-title">{t('settingsGeneral')}</h1>
       </header>
 
       <div className="chatgpt-general-content">
@@ -305,9 +294,9 @@ export function LanguageScreen({ onBack }) {
                 }
               }}
             >
-              <span className="chatgpt-general-row-title">App language</span>
+              <span className="chatgpt-general-row-title">{t('appLanguage')}</span>
               <div className="chatgpt-general-row-value-wrap">
-                <span className="chatgpt-general-row-value">{selectedLang}</span>
+                <span className="chatgpt-general-row-value">{displayLang}</span>
                 {langOpen ? (
                   <ChevronUp size={16} className="chatgpt-chevron" />
                 ) : (
@@ -316,12 +305,13 @@ export function LanguageScreen({ onBack }) {
               </div>
             </div>
 
-            {/* Floating Language Popup exactly like Screenshot */}
+            {/* Floating Language Popup */}
             {langOpen && (
               <div className="chatgpt-language-popup" role="listbox">
                 <div className="chatgpt-language-popup-scroll">
                   {CHATGPT_LANGUAGES.map((lang) => {
-                    const isSelected = selectedLang === lang.name;
+                    const isSelected = appLanguage === lang.name;
+                    const label = lang.id === 'system' ? t('systemDefaultLang') : lang.name;
                     return (
                       <button
                         key={lang.id}
@@ -332,7 +322,7 @@ export function LanguageScreen({ onBack }) {
                           handleSelectLanguage(lang.name);
                         }}
                       >
-                        <span className="chatgpt-lang-name">{lang.name}</span>
+                        <span className="chatgpt-lang-name">{label}</span>
                         {isSelected && (
                           <Check size={18} strokeWidth={2.5} className="chatgpt-dropdown-check" />
                         )}
@@ -343,6 +333,9 @@ export function LanguageScreen({ onBack }) {
               </div>
             )}
           </div>
+          <p style={{ margin: '12px 4px 0', fontSize: '12.5px', color: 'var(--text-secondary, #64748b)' }}>
+            {t('languageSavedNote')}
+          </p>
         </div>
       </div>
     </section>
@@ -352,6 +345,7 @@ export function LanguageScreen({ onBack }) {
 // 4. NOTIFICATIONS SCREEN (Connected & Fully Functional)
 export function NotificationsScreen({ onBack }) {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const userKey = user?.email ? user.email.toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guest';
 
   const [settings, setSettings] = useState(() => getNotificationSettings(userKey));
@@ -373,39 +367,33 @@ export function NotificationsScreen({ onBack }) {
       const res = await requestPushPermission();
       setPermissionStatus(res.status);
       if (res.status !== 'granted') {
-        // If user denied in browser, reflect it
         next.push = false;
         setSettings({ ...next });
         saveNotificationSettings(userKey, next);
       }
     }
 
-    // If toggling sound, play sample chime
     if (key === 'sound' && val) {
       playChime();
     }
 
-    // If toggling vibration, trigger sample haptic
     if (key === 'vibration' && val) {
       triggerHaptic();
     }
   };
 
   const handleSendTest = async () => {
-    // 1. Play real audio chime
     if (settings.sound) {
       playChime();
     }
-    // 2. Trigger vibration
     if (settings.vibration) {
       triggerHaptic();
     }
-    // 3. Request permission and dispatch test browser notification
     const res = await requestPushPermission();
     setPermissionStatus(res.status);
     if (res.status === 'granted') {
-      showBrowserNotification('🌿 Zuhali AI Test Notification', {
-        body: 'Real-time alert engine active and verified! Sub-second updates working.'
+      showBrowserNotification('🌿 Zuhali AI', {
+        body: t('notifGranted')
       });
     }
 
@@ -418,28 +406,28 @@ export function NotificationsScreen({ onBack }) {
   return (
     <section className="profile-screen notifications-screen">
       <header className="profile-screen-header notifications-screen-header">
-        <button type="button" className="profile-back-button" aria-label="Back to settings" onClick={onBack}>
+        <button type="button" className="profile-back-button" aria-label={t('backToSettings')} onClick={onBack}>
           <ArrowLeft size={20} />
         </button>
-        <h1>Notifications</h1>
+        <h1>{t('settingsNotifications')}</h1>
       </header>
       <div className="notifications-screen-content">
         <section className="notifications-group">
-          <div className="notifications-group-heading">GENERAL ALERTS</div>
+          <div className="notifications-group-heading">{t('generalAlerts')}</div>
           <div className="notifications-card">
             <div className="notification-row">
               <span className="notification-copy">
-                <strong>Push Notifications</strong>
+                <strong>{t('pushNotifications')}</strong>
                 <small>
-                  Deliver real-time alerts to your desktop or mobile browser
+                  {t('pushNotificationsDesc')}
                   {permissionStatus === 'denied' && (
                     <span style={{ color: '#ef4444', display: 'block', marginTop: '2px' }}>
-                      ⚠️ Blocked in browser settings. Please allow notifications in site settings.
+                      {t('notifBlocked')}
                     </span>
                   )}
                   {permissionStatus === 'granted' && (
                     <span style={{ color: '#16a34a', display: 'block', marginTop: '2px' }}>
-                      ✓ Browser permissions granted &amp; active
+                      {t('notifGranted')}
                     </span>
                   )}
                 </small>
@@ -456,8 +444,8 @@ export function NotificationsScreen({ onBack }) {
             </div>
             <div className={`notification-row ${!push ? 'is-disabled' : ''}`}>
               <span className="notification-copy">
-                <strong>AI Responses</strong>
-                <small>Alert immediately when an AI generation completes</small>
+                <strong>{t('aiResponses')}</strong>
+                <small>{t('aiResponsesDesc')}</small>
               </span>
               <button
                 type="button"
@@ -472,8 +460,8 @@ export function NotificationsScreen({ onBack }) {
             </div>
             <div className={`notification-row ${!push ? 'is-disabled' : ''}`}>
               <span className="notification-copy">
-                <strong>App Updates &amp; Features</strong>
-                <small>Real-time notifications for new AI models and releases</small>
+                <strong>{t('appUpdates')}</strong>
+                <small>{t('appUpdatesDesc')}</small>
               </span>
               <button
                 type="button"
@@ -488,8 +476,8 @@ export function NotificationsScreen({ onBack }) {
             </div>
             <div className={`notification-row ${!push ? 'is-disabled' : ''}`}>
               <span className="notification-copy">
-                <strong>Reminders &amp; Tasks</strong>
-                <small>Scheduled automation triggers and follow-up alerts</small>
+                <strong>{t('remindersTasks')}</strong>
+                <small>{t('remindersTasksDesc')}</small>
               </span>
               <button
                 type="button"
@@ -506,12 +494,12 @@ export function NotificationsScreen({ onBack }) {
         </section>
 
         <section className="notifications-group">
-          <div className="notifications-group-heading">SOUND &amp; HAPTICS</div>
+          <div className="notifications-group-heading">{t('soundHaptics')}</div>
           <div className="notifications-card">
             <div className="notification-row">
               <span className="notification-copy">
-                <strong>Notification Sound</strong>
-                <small>Play a gentle dual-frequency audio chime when response finishes</small>
+                <strong>{t('notifSound')}</strong>
+                <small>{t('notifSoundDesc')}</small>
               </span>
               <button
                 type="button"
@@ -525,8 +513,8 @@ export function NotificationsScreen({ onBack }) {
             </div>
             <div className="notification-row">
               <span className="notification-copy">
-                <strong>Vibration &amp; Haptics</strong>
-                <small>Subtle physical vibration pulse on touch devices</small>
+                <strong>{t('vibrationHaptics')}</strong>
+                <small>{t('vibrationHapticsDesc')}</small>
               </span>
               <button
                 type="button"
@@ -560,10 +548,10 @@ export function NotificationsScreen({ onBack }) {
             }}
           >
             <Bell size={16} />
-            <span>{testSent ? '✓ Notification & Chime Sent!' : 'Send Test Notification & Chime'}</span>
+            <span>{testSent ? t('testNotifSent') : t('sendTestNotif')}</span>
           </button>
           <div style={{ fontSize: '11px', color: 'var(--text-secondary, #94a3b8)', marginTop: '8px' }}>
-            Preferences are automatically saved to your account.
+            {t('notifAutoSaved')}
           </div>
         </div>
       </div>
@@ -574,10 +562,10 @@ export function NotificationsScreen({ onBack }) {
 // 5. STORAGE SCREEN (Connected to Real 200 MB Cloud Quota per User)
 export function StorageScreen({ onBack }) {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const userKey = user?.email ? user.email.toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guest';
   const [cleanNotice, setCleanNotice] = useState(false);
 
-  // Calculate actual real-time storage utilized by the active user
   const getStorageMetrics = () => {
     let chatBytes = 0;
     let imageBytes = 0;
@@ -613,7 +601,6 @@ export function StorageScreen({ onBack }) {
         } catch (e) {}
       }
 
-      // Library files (Photos, Videos, Documents) integration
       const libKey = `zuhali_library_files_${userKey}`;
       const libRaw = localStorage.getItem(libKey) || '';
       if (libRaw) {
@@ -630,7 +617,6 @@ export function StorageScreen({ onBack }) {
         } catch (e) {}
       }
 
-      // Library projects integration
       const projKey = `zuhali_library_projects_${userKey}`;
       const projRaw = localStorage.getItem(projKey) || '';
       if (projRaw) {
@@ -646,7 +632,7 @@ export function StorageScreen({ onBack }) {
       }
     } catch (e) {}
 
-    const TOTAL_MB = 200; // 200 MB Connected per user
+    const TOTAL_MB = 200;
     const TOTAL_BYTES = TOTAL_MB * 1024 * 1024;
     const usedBytes = chatBytes + imageBytes + fileBytes + cacheBytes;
     const usedMB = usedBytes / (1024 * 1024);
@@ -684,61 +670,61 @@ export function StorageScreen({ onBack }) {
   return (
     <section className="profile-screen storage-screen">
       <header className="profile-screen-header storage-screen-header">
-        <button type="button" className="profile-back-button" aria-label="Back to settings" onClick={onBack}>
+        <button type="button" className="profile-back-button" aria-label={t('backToSettings')} onClick={onBack}>
           <ArrowLeft size={20} />
         </button>
-        <h1>Storage</h1>
+        <h1>{t('settingsStorage')}</h1>
       </header>
       <div className="storage-screen-content">
         <section className="storage-overview-card">
           <div className="storage-overview-top">
-            <span className="storage-eyebrow">CONNECTED ACCOUNT QUOTA</span>
-            <strong>{metrics.totalQuota} Cloud Storage</strong>
+            <span className="storage-eyebrow">{t('connectedAccountQuota')}</span>
+            <strong>{metrics.totalQuota} {t('cloudStorage')}</strong>
             <small style={{ color: 'var(--accent-color, #16a34a)', fontSize: '11px', fontWeight: 600 }}>
-              ● Verified Active for {user?.email || 'Logged in user'}
+              ● {t('verifiedActiveFor')} {user?.email || t('loggedInUser')}
             </small>
           </div>
           <div className="storage-progress-track">
             <span style={{ width: `${Math.max(2, metrics.percentUsed)}%`, transition: 'width 0.3s ease' }} />
           </div>
           <div className="storage-progress-labels">
-            <span>{metrics.totalUsed} allocated</span>
-            <span>{metrics.percentUsed}% utilized</span>
+            <span>{metrics.totalUsed} {t('allocated')}</span>
+            <span>{metrics.percentUsed}% {t('utilized')}</span>
           </div>
         </section>
 
         <div className="storage-summary-grid">
           <div className="storage-summary-card">
-            <span>Used Storage</span>
+            <span>{t('usedStorage')}</span>
             <strong>{metrics.totalUsed}</strong>
           </div>
           <div className="storage-summary-card">
-            <span>Free Space Available</span>
+            <span>{t('freeSpace')}</span>
             <strong>{metrics.freeSpace}</strong>
           </div>
         </div>
 
         <section className="storage-categories-section">
-          <h2>Original Storage Breakdown</h2>
+          <h2>{t('storageBreakdown')}</h2>
           <div className="storage-category-list">
             <div className="storage-category-row">
               <MessageSquare size={19} />
-              <strong>Chat Transcripts &amp; History</strong>
+              <strong>{t('chatTranscripts')}</strong>
               <span>{metrics.chatStr}</span>
             </div>
             <div className="storage-category-row">
               <Camera size={19} />
-              <strong>Vision &amp; Uploaded Images</strong>
+              <strong>{t('visionImages')}</strong>
               <span>{metrics.imageStr}</span>
             </div>
             <div className="storage-category-row">
               <Folder size={19} />
-              <strong>Documents &amp; Code Files</strong>
+              <strong>{t('docsCodeFiles')}</strong>
               <span>{metrics.fileStr}</span>
             </div>
             <div className="storage-category-row">
               <Database size={19} />
-              <strong>Workspace &amp; App Cache</strong>
+              <strong>{t('workspaceCache')}</strong>
               <span>{metrics.cacheStr}</span>
             </div>
           </div>
@@ -759,7 +745,7 @@ export function StorageScreen({ onBack }) {
               cursor: 'pointer'
             }}
           >
-            {cleanNotice ? '✓ Temp Cache Optimized!' : 'Optimize & Clean Session Cache'}
+            {cleanNotice ? t('cacheOptimized') : t('cleanSessionCache')}
           </button>
         </div>
       </div>
@@ -770,6 +756,7 @@ export function StorageScreen({ onBack }) {
 // 6. USER PROFILE SCREEN
 export function ProfileScreen({ onClose }) {
   const { user, updateProfile } = useAuth();
+  const { t } = useLanguage();
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
   const [savedNotice, setSavedNotice] = useState(false);
@@ -793,16 +780,16 @@ export function ProfileScreen({ onClose }) {
   return (
     <section className="profile-screen">
       <header className="profile-screen-header">
-        <button type="button" className="profile-back-button" aria-label="Back" onClick={onClose}>
+        <button type="button" className="profile-back-button" aria-label={t('back')} onClick={onClose}>
           <ArrowLeft size={20} />
         </button>
-        <h1>Profile</h1>
+        <h1>{t('profile')}</h1>
       </header>
       <div className="profile-screen-content">
         <div className="profile-photo-section">
           <div className="profile-photo-wrap">
             {user?.avatar ? (
-              <img className="profile-photo-image" src={user.avatar} alt="Profile" />
+              <img className="profile-photo-image" src={user.avatar} alt={t('profile')} />
             ) : (
               <div className="profile-photo-placeholder">
                 <UserRound size={48} />
@@ -811,7 +798,7 @@ export function ProfileScreen({ onClose }) {
             <button
               type="button"
               className="profile-photo-edit"
-              aria-label="Change profile photo"
+              aria-label={t('profile')}
               onClick={() => fileInputRef.current?.click()}
             >
               <Pencil size={15} />
@@ -820,17 +807,17 @@ export function ProfileScreen({ onClose }) {
         </div>
 
         <form onSubmit={handleSave} className="profile-info-section">
-          <h2>Personal Information</h2>
+          <h2>{t('personalInfo')}</h2>
           <div className="profile-info-card">
             <div className="profile-info-row">
               <UserRound size={19} />
               <div style={{ flex: 1 }}>
-                <small>Full Name</small>
+                <small>{t('fullName')}</small>
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   style={{ width: '100%', border: 'none', background: 'transparent', outline: 'none', fontWeight: 600 }}
-                  placeholder="Enter your name"
+                  placeholder={t('enterName')}
                 />
               </div>
             </div>
@@ -838,12 +825,12 @@ export function ProfileScreen({ onClose }) {
             <div className="profile-info-row">
               <MailIcon size={19} />
               <div style={{ flex: 1 }}>
-                <small>Email Address</small>
+                <small>{t('emailAddress')}</small>
                 <input
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   style={{ width: '100%', border: 'none', background: 'transparent', outline: 'none', fontWeight: 600 }}
-                  placeholder="Enter your email"
+                  placeholder={t('enterEmail')}
                 />
               </div>
             </div>
@@ -854,7 +841,7 @@ export function ProfileScreen({ onClose }) {
             className="auth-primary"
             style={{ marginTop: 24, borderRadius: 12 }}
           >
-            {savedNotice ? 'Saved Successfully ✓' : 'Save Changes'}
+            {savedNotice ? t('savedSuccessfully') : t('saveChanges')}
           </button>
         </form>
 
@@ -872,28 +859,29 @@ export function ProfileScreen({ onClose }) {
 
 // 7. PLAN & BILLING SCREEN
 export function BillingScreen({ onClose }) {
+  const { t } = useLanguage();
   return (
     <section className="profile-screen settings-screen">
       <header className="profile-screen-header">
-        <button type="button" className="profile-back-button" aria-label="Back" onClick={onClose}>
+        <button type="button" className="profile-back-button" aria-label={t('back')} onClick={onClose}>
           <ArrowLeft size={20} />
         </button>
-        <h1>Plan &amp; Billing</h1>
+        <h1>{t('planBilling')}</h1>
       </header>
       <div className="settings-screen-content" style={{ padding: 20 }}>
         <div className="storage-overview-card" style={{ background: 'var(--accent-color)', color: '#fff' }}>
-          <span style={{ fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.08em', opacity: 0.9 }}>Current Tier</span>
-          <h2 style={{ margin: '8px 0', fontSize: 26 }}>Zuhali Pro Developer</h2>
-          <p style={{ margin: 0, opacity: 0.95 }}>Unlimited reasoning, Claude/Gemini streaming, and unlimited terminal execution sessions.</p>
+          <span style={{ fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.08em', opacity: 0.9 }}>{t('currentTier')}</span>
+          <h2 style={{ margin: '8px 0', fontSize: 26 }}>{t('proDeveloper')}</h2>
+          <p style={{ margin: 0, opacity: 0.95 }}>{t('proTierDesc')}</p>
         </div>
 
         <div style={{ marginTop: 24 }}>
-          <h3 style={{ fontSize: 16, marginBottom: 12 }}>Payment Method</h3>
+          <h3 style={{ fontSize: 16, marginBottom: 12 }}>{t('paymentMethod')}</h3>
           <div className="profile-info-card" style={{ padding: 16, display: 'flex', alignItems: 'center', gap: 14 }}>
             <CreditCard size={24} />
             <div>
-              <strong>Visa ending in 4242</strong>
-              <div style={{ fontSize: 12, opacity: 0.7 }}>Renews on Dec 1, 2026</div>
+              <strong>{t('visaEnding')}</strong>
+              <div style={{ fontSize: 12, opacity: 0.7 }}>{t('renewsOn')}</div>
             </div>
           </div>
         </div>
@@ -904,26 +892,27 @@ export function BillingScreen({ onClose }) {
 
 // 8. HELP & SUPPORT SCREEN
 export function HelpScreen({ onClose }) {
+  const { t } = useLanguage();
   return (
     <section className="profile-screen settings-screen">
       <header className="profile-screen-header">
-        <button type="button" className="profile-back-button" aria-label="Back" onClick={onClose}>
+        <button type="button" className="profile-back-button" aria-label={t('back')} onClick={onClose}>
           <ArrowLeft size={20} />
         </button>
-        <h1>Help &amp; Support</h1>
+        <h1>{t('helpSupport')}</h1>
       </header>
       <div className="settings-screen-content">
         <div className="settings-option">
           <span className="settings-option-icon"><CircleHelp size={19} /></span>
-          <span><strong>Documentation</strong><small>Guides, API references and tutorials</small></span>
+          <span><strong>{t('documentation')}</strong><small>{t('documentationDesc')}</small></span>
         </div>
         <div className="settings-option">
           <span className="settings-option-icon"><Shield size={19} /></span>
-          <span><strong>Security &amp; Compliance</strong><small>Data encryption and RLS protocols</small></span>
+          <span><strong>{t('securityCompliance')}</strong><small>{t('securityComplianceDesc')}</small></span>
         </div>
         <div className="settings-option">
           <span className="settings-option-icon"><FileText size={19} /></span>
-          <span><strong>Contact Support</strong><small>24/7 developer desk assistance</small></span>
+          <span><strong>{t('contactSupport')}</strong><small>{t('contactSupportDesc')}</small></span>
         </div>
       </div>
     </section>
@@ -932,6 +921,7 @@ export function HelpScreen({ onClose }) {
 
 // 9. PRIVACY & DATA SCREEN
 export function PrivacyScreen({ onBack }) {
+  const { t } = useLanguage();
   const [cleared, setCleared] = useState(false);
   const handleClearData = () => {
     sessionStorage.clear();
@@ -942,28 +932,28 @@ export function PrivacyScreen({ onBack }) {
   return (
     <section className="profile-screen settings-screen">
       <header className="profile-screen-header">
-        <button type="button" className="profile-back-button" aria-label="Back to settings" onClick={onBack}>
+        <button type="button" className="profile-back-button" aria-label={t('backToSettings')} onClick={onBack}>
           <ArrowLeft size={20} />
         </button>
-        <h1>Privacy &amp; Data</h1>
+        <h1>{t('settingsPrivacy')}</h1>
       </header>
       <div className="settings-screen-content">
         <div className="notifications-group" style={{ marginBottom: 20 }}>
-          <div className="notifications-group-heading">DATA MANAGEMENT</div>
+          <div className="notifications-group-heading">{t('dataManagement')}</div>
           <div className="notifications-card">
             <div className="notification-row">
               <span className="notification-copy">
-                <strong>Chat History Sync</strong>
-                <small>Secure local and cloud session persistence with end-to-end TLS</small>
+                <strong>{t('chatHistorySync')}</strong>
+                <small>{t('chatHistorySyncDesc')}</small>
               </span>
-              <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--accent-color, #16a34a)' }}>Active</span>
+              <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--accent-color, #16a34a)' }}>{t('active')}</span>
             </div>
             <div className="notification-row">
               <span className="notification-copy">
-                <strong>Model Training Opt-Out</strong>
-                <small>Your conversations and files are never used to train public models</small>
+                <strong>{t('modelTrainingOptOut')}</strong>
+                <small>{t('modelTrainingOptOutDesc')}</small>
               </span>
-              <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--accent-color, #16a34a)' }}>Protected</span>
+              <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--accent-color, #16a34a)' }}>{t('protected')}</span>
             </div>
           </div>
         </div>
@@ -983,7 +973,7 @@ export function PrivacyScreen({ onBack }) {
               cursor: 'pointer'
             }}
           >
-            {cleared ? '✓ Session Cache Cleared!' : 'Clear Temporary Cache'}
+            {cleared ? t('cacheCleared') : t('clearTempCache')}
           </button>
         </div>
       </div>
@@ -993,13 +983,14 @@ export function PrivacyScreen({ onBack }) {
 
 // 10. ABOUT SCREEN
 export function AboutScreen({ onBack }) {
+  const { t } = useLanguage();
   return (
     <section className="profile-screen settings-screen">
       <header className="profile-screen-header">
-        <button type="button" className="profile-back-button" aria-label="Back to settings" onClick={onBack}>
+        <button type="button" className="profile-back-button" aria-label={t('backToSettings')} onClick={onBack}>
           <ArrowLeft size={20} />
         </button>
-        <h1>About Zuhali</h1>
+        <h1>{t('settingsAbout')}</h1>
       </header>
       <div className="settings-screen-content">
         <div style={{ textAlign: 'center', padding: '24px 0 20px' }}>
@@ -1018,21 +1009,21 @@ export function AboutScreen({ onBack }) {
               style={{ width: '100%', height: '100%', objectFit: 'cover' }}
             />
           </div>
-          <h2 style={{ margin: '0 0 4px', fontSize: '20px', fontWeight: 700 }}>Zuhali AI Workspace</h2>
-          <p style={{ margin: 0, fontSize: '12.5px', color: 'var(--text-secondary, #858d86)' }}>Version 1.0.0 (Production Architecture)</p>
+          <h2 style={{ margin: '0 0 4px', fontSize: '20px', fontWeight: 700 }}>{t('appWorkspaceName')}</h2>
+          <p style={{ margin: 0, fontSize: '12.5px', color: 'var(--text-secondary, #858d86)' }}>{t('settingsAboutDesc')}</p>
         </div>
 
         <div className="settings-option">
           <span className="settings-option-icon"><Info size={19} /></span>
-          <span><strong>Release Channel</strong><small>Production Stable (Build 2026.11)</small></span>
+          <span><strong>{t('releaseChannel')}</strong><small>{t('releaseChannelDesc')}</small></span>
         </div>
         <div className="settings-option">
           <span className="settings-option-icon"><Shield size={19} /></span>
-          <span><strong>Security &amp; Privacy Policy</strong><small>Protected with AES-256 and TLS 1.3</small></span>
+          <span><strong>{t('securityPrivacyPolicy')}</strong><small>{t('securityPrivacyPolicyDesc')}</small></span>
         </div>
         <div className="settings-option">
           <span className="settings-option-icon"><FileText size={19} /></span>
-          <span><strong>Terms of Service</strong><small>Workspace usage and licensing agreement</small></span>
+          <span><strong>{t('termsOfService')}</strong><small>{t('termsOfServiceDesc')}</small></span>
         </div>
       </div>
     </section>

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
+import { useLanguage } from '../../context/LanguageContext';
 import {
   getLibraryFiles, saveLibraryFiles,
   getLibraryProjects, saveLibraryProjects,
@@ -16,6 +17,7 @@ import {
 export default function LibraryScreen({ onClose }) {
   const { user } = useAuth();
   const { sendMessage, conversations, selectChat, setConversationProject } = useChat();
+  const { t } = useLanguage();
   const userKey = user?.email ? user.email.toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guest';
 
   // Navigation: 'main' | 'upload' | 'photos' | 'videos' | 'documents' | 'projects' | 'ai-generate'
@@ -292,10 +294,10 @@ export default function LibraryScreen({ onClose }) {
         {currentView === 'main' && (
           <div className="library-page">
             <header className="library-sub-header">
-              <button className="library-back-btn profile-back-button" onClick={onClose} aria-label="Back to chat">
+              <button className="library-back-btn profile-back-button" onClick={onClose} aria-label={t('backToChat')}>
                 <ArrowLeft size={20} />
               </button>
-              <h2>Library</h2>
+              <h2>{t('library')}</h2>
             </header>
 
             {/* Search Library */}
@@ -303,7 +305,7 @@ export default function LibraryScreen({ onClose }) {
               <Search size={18} className="library-search-icon" />
               <input
                 type="text"
-                placeholder="Search library..."
+                placeholder={t('searchLibrary')}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -314,22 +316,22 @@ export default function LibraryScreen({ onClose }) {
               {[
                 {
                   id: 'upload',
-                  title: 'Upload',
-                  desc: 'Upload photos, videos and files',
+                  title: t('upload'),
+                  desc: t('uploadDesc'),
                   icon: Upload,
                   view: 'upload'
                 },
                 {
                   id: 'ai-generate',
-                  title: 'AI Generate',
-                  desc: 'Generate photos, videos and files',
+                  title: t('aiGenerate'),
+                  desc: t('aiGenerateDesc'),
                   icon: Sparkles,
                   view: 'ai-generate'
                 },
                 {
                   id: 'projects',
-                  title: 'Projects',
-                  desc: 'Manage your project folders',
+                  title: t('projects'),
+                  desc: t('projectsDesc'),
                   icon: FolderKanban,
                   view: 'projects'
                 }
@@ -372,10 +374,10 @@ export default function LibraryScreen({ onClose }) {
         {currentView === 'upload' && (
           <div className="library-page">
             <header className="library-sub-header">
-              <button className="library-back-btn" onClick={() => setCurrentView('main')} aria-label="Back">
+              <button className="library-back-btn" onClick={() => setCurrentView('main')} aria-label={t('back')}>
                 <ArrowLeft size={20} />
               </button>
-              <h2>Upload</h2>
+              <h2>{t('upload')}</h2>
               <div style={{ width: 24 }} />
             </header>
 
@@ -384,19 +386,19 @@ export default function LibraryScreen({ onClose }) {
               <div className="upload-box-icon">
                 <Upload size={28} />
               </div>
-              <h3>Upload your files</h3>
-              <p>Select photos, videos or documents from your device.</p>
+              <h3>{t('uploadYourFiles')}</h3>
+              <p>{t('uploadFilesHint')}</p>
               <button
                 type="button"
                 className="choose-files-btn"
                 onClick={() => fileInputRef.current?.click()}
               >
-                + Choose Files
+                {t('chooseFiles')}
               </button>
             </div>
 
             {/* Category Cards */}
-            <div className="library-section-title">Select Category</div>
+            <div className="library-section-title">{t('selectCategory')}</div>
             <div className="category-cards-grid">
               <button
                 type="button"
@@ -404,7 +406,7 @@ export default function LibraryScreen({ onClose }) {
                 onClick={() => { setCurrentView('photos'); setSearchTerm(''); }}
               >
                 <Image size={26} />
-                <span>Photo</span>
+                <span>{t('photo')}</span>
               </button>
               <button
                 type="button"
@@ -412,7 +414,7 @@ export default function LibraryScreen({ onClose }) {
                 onClick={() => { setCurrentView('videos'); setSearchTerm(''); }}
               >
                 <Video size={26} />
-                <span>Video</span>
+                <span>{t('video')}</span>
               </button>
               <button
                 type="button"
@@ -420,26 +422,26 @@ export default function LibraryScreen({ onClose }) {
                 onClick={() => { setCurrentView('documents'); setSearchTerm(''); }}
               >
                 <FileText size={26} />
-                <span>File</span>
+                <span>{t('file')}</span>
               </button>
             </div>
 
             {/* Recent Uploads Section */}
             <div className="recent-uploads-header">
-              <strong>Recent Uploads</strong>
+              <strong>{t('recentUploads')}</strong>
               <button
                 type="button"
                 className="see-all-link"
                 onClick={() => setCurrentView('photos')}
               >
-                See all
+                {t('seeAll')}
               </button>
             </div>
 
             {files.length === 0 ? (
               <div className="empty-uploads-card">
                 <Folder size={28} />
-                <span>No uploads yet</span>
+                <span>{t('noUploadsYet')}</span>
               </div>
             ) : (
               <div className="recent-files-compact-list">
@@ -470,10 +472,10 @@ export default function LibraryScreen({ onClose }) {
                       {activeMenuId === f.id && (
                         <div className="file-dropdown-menu">
                           <button onClick={() => handleSendToChat(f)}>
-                            <MessageSquare size={14} /> Send to Chat
+                            <MessageSquare size={14} /> {t('sendToChat')}
                           </button>
                           <button onClick={() => handleDeleteFile(f.id)} style={{ color: '#ef4444' }}>
-                            <Trash2 size={14} /> Delete
+                            <Trash2 size={14} /> {t('delete')}
                           </button>
                         </div>
                       )}
@@ -491,10 +493,10 @@ export default function LibraryScreen({ onClose }) {
         {(currentView === 'photos' || currentView === 'videos' || currentView === 'documents') && (
           <div className="library-page">
             <header className="library-sub-header">
-              <button className="library-back-btn" onClick={() => setCurrentView('upload')} aria-label="Back">
+              <button className="library-back-btn" onClick={() => setCurrentView('upload')} aria-label={t('back')}>
                 <ArrowLeft size={20} />
               </button>
-              <h2>{currentView === 'photos' ? 'Photos' : currentView === 'videos' ? 'Videos' : 'Files'}</h2>
+              <h2>{currentView === 'photos' ? t('photos') : currentView === 'videos' ? t('videos') : t('files')}</h2>
               <div style={{ width: 38 }} />
             </header>
 
@@ -503,7 +505,7 @@ export default function LibraryScreen({ onClose }) {
               <Search size={18} className="library-search-icon" />
               <input
                 type="text"
-                placeholder={`Search ${currentView}...`}
+                placeholder={currentView === 'photos' ? t('searchPhotos') : currentView === 'videos' ? t('searchVideos') : t('searchFiles')}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -512,8 +514,8 @@ export default function LibraryScreen({ onClose }) {
             {/* Count header */}
             <div className="library-list-meta">
               <span>
-                Recently uploaded · {filteredCategoryFiles(currentView === 'photos' ? 'photo' : currentView === 'videos' ? 'video' : 'file').length}{' '}
-                {currentView === 'photos' ? 'Photos' : currentView === 'videos' ? 'Videos' : 'Files'}
+                {t('recentlyUploaded')} · {filteredCategoryFiles(currentView === 'photos' ? 'photo' : currentView === 'videos' ? 'video' : 'file').length}{' '}
+                {currentView === 'photos' ? t('photos') : currentView === 'videos' ? t('videos') : t('files')}
               </span>
             </div>
 
@@ -522,12 +524,12 @@ export default function LibraryScreen({ onClose }) {
               {filteredCategoryFiles(currentView === 'photos' ? 'photo' : currentView === 'videos' ? 'video' : 'file').length === 0 ? (
                 <div className="empty-state-box">
                   <Folder size={32} />
-                  <p>No {currentView} found</p>
+                  <p>{currentView === 'photos' ? t('noPhotosFound') : currentView === 'videos' ? t('noVideosFound') : t('noFilesFound')}</p>
                   <button
                     className="choose-files-btn"
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    + Upload Now
+                    {t('uploadNow')}
                   </button>
                 </div>
               ) : (
@@ -564,14 +566,14 @@ export default function LibraryScreen({ onClose }) {
                         <div className="file-dropdown-menu">
                           {file.preview && (
                             <button onClick={() => { setPreviewItem(file); setActiveMenuId(null); }}>
-                              <Eye size={14} /> Preview
+                              <Eye size={14} /> {t('preview')}
                             </button>
                           )}
                           <button onClick={() => handleSendToChat(file)}>
-                            <MessageSquare size={14} /> Send to Chat
+                            <MessageSquare size={14} /> {t('sendToChat')}
                           </button>
                           <button onClick={() => handleDeleteFile(file.id)} style={{ color: '#ef4444' }}>
-                            <Trash2 size={14} /> Delete
+                            <Trash2 size={14} /> {t('delete')}
                           </button>
                         </div>
                       )}
@@ -589,15 +591,15 @@ export default function LibraryScreen({ onClose }) {
         {currentView === 'projects' && (
           <div className="library-page">
             <header className="library-sub-header">
-              <button className="library-back-btn" onClick={() => setCurrentView('main')} aria-label="Back">
+              <button className="library-back-btn" onClick={() => setCurrentView('main')} aria-label={t('back')}>
                 <ArrowLeft size={20} />
               </button>
-              <h2>Projects</h2>
+              <h2>{t('projects')}</h2>
               <button
                 type="button"
                 className="add-project-icon-btn"
                 onClick={() => setCreateProjectOpen(true)}
-                aria-label="Create new project"
+                aria-label={t('createNewProject')}
               >
                 <PlusCircle size={22} />
               </button>
@@ -608,7 +610,7 @@ export default function LibraryScreen({ onClose }) {
               <Search size={18} className="library-search-icon" />
               <input
                 type="text"
-                placeholder="Search projects..."
+                placeholder={t('searchProjects')}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -616,7 +618,7 @@ export default function LibraryScreen({ onClose }) {
 
             {/* Project count */}
             <div className="library-list-meta">
-              <span>All Projects · {filteredProjects.length} Projects</span>
+              <span>{t('allProjects')} · {filteredProjects.length} {t('projects')}</span>
             </div>
 
             {/* Project items list */}
@@ -624,12 +626,12 @@ export default function LibraryScreen({ onClose }) {
               {filteredProjects.length === 0 ? (
                 <div className="empty-state-box">
                   <FolderKanban size={36} />
-                  <p>No projects created yet</p>
+                  <p>{t('noProjectsYet')}</p>
                   <button
                     className="choose-files-btn"
                     onClick={() => setCreateProjectOpen(true)}
                   >
-                    + Create First Project
+                    {t('createFirstProject')}
                   </button>
                 </div>
               ) : (
@@ -644,15 +646,15 @@ export default function LibraryScreen({ onClose }) {
                     </div>
                     <div className="project-details" onClick={() => handleOpenInChat(proj)} style={{ cursor: 'pointer' }}>
                       <strong>{proj.name}</strong>
-                      <small>Updated {proj.updatedAt || 'Recently'} · {proj.fileCount || 0} files</small>
+                      <small>{t('updated')} {proj.updatedAt || t('recently')} · {proj.fileCount || 0} {t('filesLabel')}</small>
                       {proj.description && <span className="project-desc-snippet">{proj.description}</span>}
                     </div>
                     <div className="file-actions-anchor">
                       <button
                         type="button"
                         className="file-more-btn"
-                        aria-label="More options"
-                        title="More options"
+                        aria-label={t('moreOptions')}
+                        title={t('moreOptions')}
                         onClick={(e) => {
                           e.stopPropagation();
                           setActiveMenuId(activeMenuId === proj.id ? null : proj.id);
@@ -670,20 +672,20 @@ export default function LibraryScreen({ onClose }) {
                               setActiveMenuId(null);
                             }}
                           >
-                            <Pencil size={14} /> Rename
+                            <Pencil size={14} /> {t('rename')}
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteProject(proj)}
                             style={{ color: '#ef4444' }}
                           >
-                            <Trash2 size={14} /> Delete
+                            <Trash2 size={14} /> {t('delete')}
                           </button>
                           <button
                             type="button"
                             onClick={() => handleOpenInChat(proj)}
                           >
-                            <MessageSquare size={14} /> Open in chat
+                            <MessageSquare size={14} /> {t('openInChat')}
                           </button>
                         </div>
                       )}
@@ -701,10 +703,10 @@ export default function LibraryScreen({ onClose }) {
         {currentView === 'ai-generate' && (
           <div className="library-page">
             <header className="library-sub-header">
-              <button className="library-back-btn" onClick={() => setCurrentView('main')} aria-label="Back">
+              <button className="library-back-btn" onClick={() => setCurrentView('main')} aria-label={t('back')}>
                 <ArrowLeft size={20} />
               </button>
-              <h2>AI Generate</h2>
+              <h2>{t('aiGenerate')}</h2>
               <div style={{ width: 24 }} />
             </header>
 
@@ -713,8 +715,8 @@ export default function LibraryScreen({ onClose }) {
               <div className="upload-box-icon">
                 <Sparkles size={28} />
               </div>
-              <h3>Generate with AI</h3>
-              <p>Create high quality photos, videos or documents with AI models.</p>
+              <h3>{t('generateWithAi')}</h3>
+              <p>{t('generateWithAiDesc')}</p>
               <button
                 type="button"
                 className="choose-files-btn"
@@ -723,12 +725,12 @@ export default function LibraryScreen({ onClose }) {
                   onClose();
                 }}
               >
-                + Create with AI
+                {t('createWithAi')}
               </button>
             </div>
 
             {/* Category Cards */}
-            <div className="library-section-title">Select Category</div>
+            <div className="library-section-title">{t('selectCategory')}</div>
             <div className="category-cards-grid">
               <button
                 type="button"
@@ -736,7 +738,7 @@ export default function LibraryScreen({ onClose }) {
                 onClick={() => { setCurrentView('ai-images'); setSearchTerm(''); }}
               >
                 <Image size={26} />
-                <span>Photo</span>
+                <span>{t('photo')}</span>
               </button>
               <button
                 type="button"
@@ -744,7 +746,7 @@ export default function LibraryScreen({ onClose }) {
                 onClick={() => { setCurrentView('ai-videos'); setSearchTerm(''); }}
               >
                 <Video size={26} />
-                <span>Video</span>
+                <span>{t('video')}</span>
               </button>
               <button
                 type="button"
@@ -752,26 +754,26 @@ export default function LibraryScreen({ onClose }) {
                 onClick={() => { setCurrentView('ai-documents'); setSearchTerm(''); }}
               >
                 <FileText size={26} />
-                <span>File</span>
+                <span>{t('file')}</span>
               </button>
             </div>
 
             {/* Recent Generations Section */}
             <div className="recent-uploads-header">
-              <strong>Recent Generations</strong>
+              <strong>{t('recentGenerations')}</strong>
               <button
                 type="button"
                 className="see-all-link"
                 onClick={() => setCurrentView('ai-images')}
               >
-                See all
+                {t('seeAll')}
               </button>
             </div>
 
             {files.filter((f) => f.isGenerated).length === 0 ? (
               <div className="empty-uploads-card">
                 <Sparkles size={28} />
-                <span>No AI generations yet</span>
+                <span>{t('noGenerationsYet')}</span>
               </div>
             ) : (
               <div className="recent-files-compact-list">
@@ -802,10 +804,10 @@ export default function LibraryScreen({ onClose }) {
                       {activeMenuId === f.id && (
                         <div className="file-dropdown-menu">
                           <button onClick={() => handleSendToChat(f)}>
-                            <MessageSquare size={14} /> Send to Chat
+                            <MessageSquare size={14} /> {t('sendToChat')}
                           </button>
                           <button onClick={() => handleDeleteFile(f.id)} style={{ color: '#ef4444' }}>
-                            <Trash2 size={14} /> Delete
+                            <Trash2 size={14} /> {t('delete')}
                           </button>
                         </div>
                       )}
@@ -823,10 +825,10 @@ export default function LibraryScreen({ onClose }) {
         {(currentView === 'ai-images' || currentView === 'ai-videos' || currentView === 'ai-documents') && (
           <div className="library-page">
             <header className="library-sub-header">
-              <button className="library-back-btn" onClick={() => setCurrentView('ai-generate')} aria-label="Back">
+              <button className="library-back-btn" onClick={() => setCurrentView('ai-generate')} aria-label={t('back')}>
                 <ArrowLeft size={20} />
               </button>
-              <h2>{currentView === 'ai-images' ? 'AI Photos' : currentView === 'ai-videos' ? 'AI Videos' : 'AI Files'}</h2>
+              <h2>{currentView === 'ai-images' ? t('aiPhotos') : currentView === 'ai-videos' ? t('aiVideos') : t('aiFiles')}</h2>
               <div style={{ width: 38 }} />
             </header>
 
@@ -835,7 +837,7 @@ export default function LibraryScreen({ onClose }) {
               <Search size={18} className="library-search-icon" />
               <input
                 type="text"
-                placeholder={`Search AI ${currentView.replace('ai-', '')}...`}
+                placeholder={currentView === 'ai-images' ? t('searchAiPhotos') : currentView === 'ai-videos' ? t('searchAiVideos') : t('searchAiFiles')}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -844,8 +846,8 @@ export default function LibraryScreen({ onClose }) {
             {/* Count header */}
             <div className="library-list-meta">
               <span>
-                Recently generated · {filteredCategoryFiles(currentView === 'ai-images' ? 'photo' : currentView === 'ai-videos' ? 'video' : 'file').filter(f => f.isGenerated).length}{' '}
-                {currentView === 'ai-images' ? 'Photos' : currentView === 'ai-videos' ? 'Videos' : 'Files'}
+                {t('recentlyGenerated')} · {filteredCategoryFiles(currentView === 'ai-images' ? 'photo' : currentView === 'ai-videos' ? 'video' : 'file').filter(f => f.isGenerated).length}{' '}
+                {currentView === 'ai-images' ? t('photos') : currentView === 'ai-videos' ? t('videos') : t('files')}
               </span>
             </div>
 
@@ -854,7 +856,7 @@ export default function LibraryScreen({ onClose }) {
               {filteredCategoryFiles(currentView === 'ai-images' ? 'photo' : currentView === 'ai-videos' ? 'video' : 'file').filter(f => f.isGenerated).length === 0 ? (
                 <div className="empty-state-box">
                   <Sparkles size={32} />
-                  <p>No AI {currentView.replace('ai-', '')} generated yet</p>
+                  <p>{currentView === 'ai-images' ? t('noAiPhotosYet') : currentView === 'ai-videos' ? t('noAiVideosYet') : t('noAiFilesYet')}</p>
                   <button
                     className="choose-files-btn"
                     onClick={() => {
@@ -862,7 +864,7 @@ export default function LibraryScreen({ onClose }) {
                       onClose();
                     }}
                   >
-                    + Generate in Chat
+                    {t('generateInChat')}
                   </button>
                 </div>
               ) : (
@@ -899,14 +901,14 @@ export default function LibraryScreen({ onClose }) {
                         <div className="file-dropdown-menu">
                           {file.preview && (
                             <button onClick={() => { setPreviewItem(file); setActiveMenuId(null); }}>
-                              <Eye size={14} /> Preview
+                              <Eye size={14} /> {t('preview')}
                             </button>
                           )}
                           <button onClick={() => handleSendToChat(file)}>
-                            <MessageSquare size={14} /> Send to Chat
+                            <MessageSquare size={14} /> {t('sendToChat')}
                           </button>
                           <button onClick={() => handleDeleteFile(file.id)} style={{ color: '#ef4444' }}>
-                            <Trash2 size={14} /> Delete
+                            <Trash2 size={14} /> {t('delete')}
                           </button>
                         </div>
                       )}
@@ -924,26 +926,26 @@ export default function LibraryScreen({ onClose }) {
         {createProjectOpen && (
           <div className="modal-backdrop" onClick={() => setCreateProjectOpen(false)}>
             <div className="create-project-modal" onClick={(e) => e.stopPropagation()}>
-              <h2>Create New Project</h2>
+              <h2>{t('createNewProject')}</h2>
               <form onSubmit={handleCreateProject}>
                 <div className="project-input-group">
-                  <label htmlFor="proj-name">Project Name</label>
+                  <label htmlFor="proj-name">{t('projectName')}</label>
                   <input
                     id="proj-name"
                     type="text"
                     required
                     autoFocus
-                    placeholder="Enter project name..."
+                    placeholder={t('enterProjectName')}
                     value={newProjectName}
                     onChange={(e) => setNewProjectName(e.target.value)}
                   />
                 </div>
 
                 <div className="project-input-group">
-                  <label htmlFor="proj-desc">Description (Optional)</label>
+                  <label htmlFor="proj-desc">{t('descriptionOptional')}</label>
                   <textarea
                     id="proj-desc"
-                    placeholder="Enter project description..."
+                    placeholder={t('enterProjectDesc')}
                     rows={3}
                     value={newProjectDesc}
                     onChange={(e) => setNewProjectDesc(e.target.value)}
@@ -955,7 +957,7 @@ export default function LibraryScreen({ onClose }) {
                   className="create-project-submit-btn"
                   disabled={!newProjectName.trim()}
                 >
-                  Create Project
+                  {t('createProject')}
                 </button>
 
                 <button
@@ -963,7 +965,7 @@ export default function LibraryScreen({ onClose }) {
                   className="create-project-cancel-btn"
                   onClick={() => setCreateProjectOpen(false)}
                 >
-                  Cancel
+                  {t('cancel')}
                 </button>
               </form>
             </div>
@@ -974,16 +976,16 @@ export default function LibraryScreen({ onClose }) {
         {renamingProject && (
           <div className="modal-backdrop" onClick={() => setRenamingProject(null)}>
             <div className="create-project-modal" onClick={(e) => e.stopPropagation()}>
-              <h2>Rename Project</h2>
+              <h2>{t('renameProject')}</h2>
               <form onSubmit={handleConfirmRenameProject}>
                 <div className="project-input-group">
-                  <label htmlFor="rename-proj-name">Project Name</label>
+                  <label htmlFor="rename-proj-name">{t('projectName')}</label>
                   <input
                     id="rename-proj-name"
                     type="text"
                     required
                     autoFocus
-                    placeholder="Enter new project name..."
+                    placeholder={t('enterNewProjectName')}
                     value={renameProjectName}
                     onChange={(e) => setRenameProjectName(e.target.value)}
                   />
@@ -994,7 +996,7 @@ export default function LibraryScreen({ onClose }) {
                   className="create-project-submit-btn"
                   disabled={!renameProjectName.trim()}
                 >
-                  Save Changes
+                  {t('saveChanges')}
                 </button>
 
                 <button
@@ -1002,7 +1004,7 @@ export default function LibraryScreen({ onClose }) {
                   className="create-project-cancel-btn"
                   onClick={() => setRenamingProject(null)}
                 >
-                  Cancel
+                  {t('cancel')}
                 </button>
               </form>
             </div>
@@ -1023,7 +1025,7 @@ export default function LibraryScreen({ onClose }) {
               <div className="preview-modal-footer">
                 <span>{previewItem.sizeFormatted} · {previewItem.date}</span>
                 <button className="choose-files-btn" onClick={() => { handleSendToChat(previewItem); setPreviewItem(null); }}>
-                  Send to AI Chat
+                  {t('sendToAiChat')}
                 </button>
               </div>
             </div>

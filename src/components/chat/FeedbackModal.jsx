@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { X, Heart, ThumbsDown, Check } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 export default function FeedbackModal() {
   const { activeFeedbackModal, setActiveFeedbackModal, submitFeedback } = useChat();
+  const { t } = useLanguage();
 
   const [type, setType] = useState(activeFeedbackModal?.type || 'like');
   const [choice, setChoice] = useState('');
@@ -13,19 +15,19 @@ export default function FeedbackModal() {
   if (!activeFeedbackModal) return null;
 
   const likeOptions = [
-    'Helpful and accurate',
-    'Clear and easy to understand',
-    'Well structured response',
-    'Detailed and informative',
-    'Exactly what I needed'
+    t('likeOpt1'),
+    t('likeOpt2'),
+    t('likeOpt3'),
+    t('likeOpt4'),
+    t('likeOpt5')
   ];
 
   const dislikeOptions = [
-    'Incorrect or inaccurate',
-    'Not relevant to my question',
-    'Too short or incomplete',
-    'Too long or confusing',
-    'Missing important information'
+    t('dislikeOpt1'),
+    t('dislikeOpt2'),
+    t('dislikeOpt3'),
+    t('dislikeOpt4'),
+    t('dislikeOpt5')
   ];
 
   const currentOptions = type === 'like' ? likeOptions : dislikeOptions;
@@ -48,10 +50,10 @@ export default function FeedbackModal() {
           <>
             <div className="feedback-heading">
               <div>
-                <h2>Share your feedback</h2>
-                <p>What did you think about this response?</p>
+                <h2>{t('shareFeedback')}</h2>
+                <p>{t('feedbackPrompt')}</p>
               </div>
-              <button className="feedback-close" onClick={handleClose} aria-label="Close feedback">
+              <button className="feedback-close" onClick={handleClose} aria-label={t('close')}>
                 <X size={18} />
               </button>
             </div>
@@ -62,18 +64,18 @@ export default function FeedbackModal() {
                 onClick={() => { setType('like'); setChoice(''); }}
                 type="button"
               >
-                <Heart size={16} /> Like
+                <Heart size={16} /> {t('like')}
               </button>
               <button
                 className={type === 'dislike' ? 'selected-dislike' : ''}
                 onClick={() => { setType('dislike'); setChoice(''); }}
                 type="button"
               >
-                <ThumbsDown size={16} /> Dislike
+                <ThumbsDown size={16} /> {t('dislike')}
               </button>
             </div>
 
-            <h3>{type === 'like' ? 'What did you like about this response?' : 'What could be improved?'}</h3>
+            <h3>{type === 'like' ? t('whatLiked') : t('whatImproved')}</h3>
 
             <div className="feedback-options">
               {currentOptions.map((option) => (
@@ -92,13 +94,13 @@ export default function FeedbackModal() {
             </div>
 
             <label className="feedback-comment-label" htmlFor="feedback-comment">
-              Additional comments <span>(optional)</span>
+              {t('additionalComments')} <span>{t('optional')}</span>
             </label>
             <textarea
               id="feedback-comment"
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              placeholder="Tell us more about your experience..."
+              placeholder={t('tellMore')}
               rows={3}
             />
 
@@ -108,17 +110,17 @@ export default function FeedbackModal() {
               onClick={handleSubmit}
               type="button"
             >
-              Submit feedback
+              {t('submitFeedback')}
             </button>
-            <p className="feedback-note">Your feedback helps improve Zuhali AI models.</p>
+            <p className="feedback-note">{t('feedbackNote')}</p>
           </>
         ) : (
           <div className="feedback-success">
             <div className="feedback-success-icon"><Check size={28} strokeWidth={3} /></div>
-            <h2>Thank you for your feedback!</h2>
-            <p>Your input helps us make Zuhali smarter and more reliable.</p>
+            <h2>{t('feedbackThanks')}</h2>
+            <p>{t('feedbackThanksDesc')}</p>
             <button className="feedback-submit" onClick={handleClose} type="button">
-              Done
+              {t('done')}
             </button>
           </div>
         )}

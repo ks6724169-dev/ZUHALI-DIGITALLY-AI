@@ -15,6 +15,8 @@ class ChatStreamRequest(BaseModel):
     mode: Optional[str] = None
     system_prompt: Optional[str] = None
     developer_mode: Optional[bool] = False
+    artifact_mode: Optional[bool] = False
+    artifact_sub_mode: Optional[str] = "default"
     project_name: Optional[str] = None
     project_title: Optional[str] = None
     user_email: Optional[str] = None

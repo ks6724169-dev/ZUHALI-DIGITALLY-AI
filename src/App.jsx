@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
+import { LanguageProvider } from './context/LanguageContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ChatProvider } from './context/ChatContext';
 import AuthScreen from './features/auth/AuthScreen';
@@ -8,6 +9,7 @@ import ChatWorkspace from './components/chat/ChatWorkspace';
 import FeedbackModal from './components/chat/FeedbackModal';
 import RenameModal from './components/chat/RenameModal';
 import LibraryScreen from './features/library/LibraryScreen';
+import ChatSearchScreen from './features/search/ChatSearchScreen';
 import {
   SettingsScreen,
   AppearanceScreen,
@@ -61,6 +63,8 @@ function MainAppShell() {
         <HelpScreen onClose={() => setActiveScreen(null)} />
       ) : activeScreen === 'library' ? (
         <LibraryScreen onClose={() => setActiveScreen(null)} />
+      ) : activeScreen === 'search' ? (
+        <ChatSearchScreen onClose={() => setActiveScreen(null)} />
       ) : (
         <>
           <Sidebar
@@ -71,6 +75,7 @@ function MainAppShell() {
             onOpenBilling={() => setActiveScreen('billing')}
             onOpenHelp={() => setActiveScreen('help')}
             onOpenLibrary={() => setActiveScreen('library')}
+            onOpenSearch={() => setActiveScreen('search')}
           />
           <ChatWorkspace
             onToggleSidebar={() => setSidebarOpen((v) => !v)}
@@ -88,11 +93,13 @@ function MainAppShell() {
 export default function App() {
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <ChatProvider>
-          <MainAppShell />
-        </ChatProvider>
-      </AuthProvider>
+      <LanguageProvider>
+        <AuthProvider>
+          <ChatProvider>
+            <MainAppShell />
+          </ChatProvider>
+        </AuthProvider>
+      </LanguageProvider>
     </ThemeProvider>
   );
 }
