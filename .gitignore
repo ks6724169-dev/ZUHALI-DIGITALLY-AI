@@ -29,3 +29,5 @@ firebase-debug.log*
 
 # User Workspace Projects
 workspace/
+
+.vercel
