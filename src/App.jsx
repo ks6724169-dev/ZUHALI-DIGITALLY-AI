@@ -63,6 +63,8 @@ function MainAppShell() {
         <HelpScreen onClose={() => setActiveScreen(null)} />
       ) : activeScreen === 'library' ? (
         <LibraryScreen onClose={() => setActiveScreen(null)} />
+      ) : activeScreen === 'projects' ? (
+        <LibraryScreen initialView="projects" onClose={() => setActiveScreen(null)} />
       ) : activeScreen === 'search' ? (
         <ChatSearchScreen onClose={() => setActiveScreen(null)} />
       ) : (
@@ -75,6 +77,7 @@ function MainAppShell() {
             onOpenBilling={() => setActiveScreen('billing')}
             onOpenHelp={() => setActiveScreen('help')}
             onOpenLibrary={() => setActiveScreen('library')}
+            onOpenProjects={() => setActiveScreen('projects')}
             onOpenSearch={() => setActiveScreen('search')}
           />
           <ChatWorkspace

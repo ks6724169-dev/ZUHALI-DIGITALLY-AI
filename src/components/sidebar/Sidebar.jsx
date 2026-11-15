@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Search, MessageSquare, Settings,
-  CreditCard, CircleHelp, LogOut, Pin, FolderKanban,
+  CreditCard, CircleHelp, LogOut, Pin, FolderKanban, Folder,
   Pencil, Trash2
 } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
@@ -18,6 +18,7 @@ export default function Sidebar({
   onOpenBilling,
   onOpenHelp,
   onOpenLibrary,
+  onOpenProjects,
   onOpenSearch
 }) {
   const {
@@ -124,6 +125,16 @@ export default function Sidebar({
           >
             <FolderKanban size={21} />
             <span>{t('library')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onOpenProjects && onOpenProjects();
+              onClose();
+            }}
+          >
+            <Folder size={21} />
+            <span>{t('projects')}</span>
           </button>
         </nav>
 

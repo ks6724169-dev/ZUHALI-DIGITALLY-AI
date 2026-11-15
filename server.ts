@@ -834,20 +834,21 @@ app.post('/api/v1/chat/stream', chatLimiter, async (req: Request, res: Response)
     return res.status(400).json({ detail: parsed.error.issues[0]?.message || 'Invalid chat request payload.' });
   }
 
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
   res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') {
+    res.flushHeaders();
+  }
 
   const streamAbortController = new AbortController();
   let clientClosed = false;
-  req.on('close', () => {
-    clientClosed = true;
-    streamAbortController.abort();
-  });
-  req.on('error', () => {
-    clientClosed = true;
-    streamAbortController.abort();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+      streamAbortController.abort();
+    }
   });
   res.on('error', () => {
     clientClosed = true;
@@ -895,23 +896,26 @@ app.post('/api/v1/chat/stream', chatLimiter, async (req: Request, res: Response)
   const sendSSE = (obj: any) => {
     if (clientClosed || res.writableEnded) return;
     res.write(`data: ${JSON.stringify(obj)}\n\n`);
+    if (typeof (res as any).flush === 'function') {
+      (res as any).flush();
+    }
   };
 
-  // Re-read API key dynamically per request
-  const currentKey = (process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim();
-  const client = currentKey ? new GoogleGenAI({
-    apiKey: currentKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build'
-      }
-    }
-  }) : null;
+  // Re-read Gemini API key dynamically per request (supports GEMINI_API_KEY2 from Secrets)
+  const candidateGeminiKeys = [
+    getDynamicEnv('GEMINI_API_KEY2'),
+    getDynamicEnv('GEMINI_API_KEY_2'),
+    getDynamicEnv('GEMINI_API_KEY'),
+    getDynamicEnv('API_KEY')
+  ]
+    .map((k) => (k || '').trim())
+    .filter((k) => k && k !== 'MY_GEMINI_API_KEY' && !k.startsWith('replace_'));
+  const geminiKey = candidateGeminiKeys[0] || '';
 
   const streamSmartFallback = async (promptText: string, isDev: boolean) => {
     const replyText = isDev
-      ? `### ⚠️ Autonomous Developer Agent Error\n\nAI मॉडल से कनेक्ट नहीं हो सका। कोड जनरेट करने के लिए कृपया **Settings** में जाकर अपनी **Gemini / Groq API Key** दर्ज करें।`
-      : `### ⚠️ AI Service Offline\n\nAI मॉडल से संपर्क नहीं हो पाया। कृपया सुनिश्चित करें कि आपकी इंटरनेट कनेक्टिविटी ठीक है और **Settings** में वैध API Key (Groq या Gemini) मौजूद है।`;
+      ? `### ⚠️ Autonomous Developer Agent Error\n\nAI मॉडल से कनेक्ट नहीं हो सका। कोड जनरेट करने के लिए कृपया **Settings > Secrets** में अपनी **Gemini API Key** की जाँच करें।`
+      : `### ⚠️ AI Service Offline\n\nAI मॉडल से संपर्क नहीं हो पाया। कृपया सुनिश्चित करें कि आपकी इंटरनेट कनेक्टिविटी ठीक है और **Settings > Secrets** में वैध Gemini API Key मौजूद है।`;
 
     const words = replyText.split(' ');
     for (const word of words) {
@@ -922,7 +926,7 @@ app.post('/api/v1/chat/stream', chatLimiter, async (req: Request, res: Response)
 
   try {
     // ------------------------------------------------------------------
-    // 0. Primary: Delegate to Python FastAPI AI Engine (The Brain)
+    // 0. Optional: Delegate to Python FastAPI AI Engine if running
     // ------------------------------------------------------------------
     const isPyAlive = await checkPythonBackendHealth();
     if (isPyAlive) {
@@ -1005,16 +1009,11 @@ app.post('/api/v1/chat/stream', chatLimiter, async (req: Request, res: Response)
     }
 
   // ------------------------------------------------------------------
-  // Groq API with GPT-OSS 120B (openai/gpt-oss-120b)
+  // Primary AI Engine: Google Gemini 3.5 Flash Lite (Balanced / All Modes)
   // ------------------------------------------------------------------
   let streamSuccess = false;
   let streamedText = '';
 
-  const groqKey = (getDynamicEnv('GROQ_API_KEY') || '').trim();
-
-  const geminiKey = (getDynamicEnv('GEMINI_API_KEY') || getDynamicEnv('API_KEY') || '').trim();
-
-  // 1. Primary: Groq API with GPT-OSS 120B (openai/gpt-oss-120b)
   const terminalPromptRule = `AI DEVELOPER TERMINAL EXECUTION (ACTIVE WHEN USER ASKS TO RUN A COMMAND):
 - Whenever the user asks you to run/execute a terminal command, test a script (e.g. node, python3, bash, ls, pwd, cat, mkdir, touch, grep, npm), or perform file operations via the Linux terminal, output a \`:::terminal\` block:
 :::terminal{command="python3 main.py" title="Executing Python Script"}
@@ -1048,143 +1047,41 @@ ${terminalPromptRule}`
 - Whenever the user asks for code (HTML, CSS, JavaScript, React, Python, SQL, etc.), ALWAYS write the code directly inline in the chat inside standard Markdown fenced code blocks (e.g. \`\`\`html, \`\`\`jsx, \`\`\`javascript, \`\`\`python).
 ${terminalPromptRule}`;
 
-  if (groqKey) {
-    const systemInstruction = `You are Rhynia G1, a thoughtful AI workspace assistant created by Zuhali.
-
-FORMATTING & TABLE GUIDELINES:
-- WHEN THE USER ASKS FOR A TABLE, TABULAR DATA, OR LIST (e.g. using "table", "टेबल", "सूची", "list", "grocery list", etc.), ALWAYS generate a clean standard Markdown Table using proper '|' pipe table syntax (e.g. | क्र.सं. | सामान | मात्रा |\n|---|---|---|).
-- NEVER generate ASCII text art tables with '+----+----+' borders or raw code blocks for tables; ALWAYS use clean Markdown tables.
-- CRITICAL FOR TABLES: Use short, concise words and compact abbreviations so tables fit neatly on mobile screens.
-
-INTERACTIVE QUIZ & FLASHCARD GUIDELINES:
-- WHEN THE USER ASKS FOR A QUIZ, MOCK TEST, MCQ, FLASH CARD, OR PRACTICE QUESTIONS (e.g., "quiz", "mock test", "MCQ", "flashcard", "सवाल", "प्रश्न", "test", etc.), ALWAYS format them using a \`\`\`quiz block so the app renders interactive clickable cards:
-\`\`\`quiz
-title: Quiz Title
-subtitle: 5 प्रश्न | Level
-
-Q1: Question text here?
-category: Category Name
-A) Option A
-B) Option B [correct]
-C) Option C
-D) Option D
-explanation: Explanation for the correct answer.
-\`\`\`
-
-3D OBJECTS & SHAPES GUIDELINES (DIRECT THREE.JS ONLY - NO HTML):
-- WHEN THE USER ASKS FOR ANY 3D IMAGE, 3D MODEL, 3D OBJECT, 3RD IMAGE, OR 360° ROTATING VIEW (e.g. "3D image", "3rd image", "3D DNA", "3D cylinder", "3D cube", "3D sphere", "3D car", "3D solar system", "3D molecule", "3D house", "3D robot", etc.):
-  - NEVER generate HTML (\`<!DOCTYPE html>\`, \`<html>\`, \`<head>\`, \`<body>\`, \`<script>\` tags) and NEVER tell the user to copy-paste code into an \`.html\` file! Our app executes Three.js JavaScript code directly and renders the live 3D WebGL model automatically in the chat.
-  - ALWAYS write direct Three.js JavaScript code ONLY inside a \`\`\`threejs code block using \`THREE\` and \`OrbitControls\` directly in scope.
-
-DOWNLOADABLE FILE GENERATION GUIDELINES (ALL EXTENSIONS):
-- ONLY WHEN THE USER EXPLICITLY ASKS TO CREATE, GENERATE, EXPORT, OR DOWNLOAD A FILE (.pdf, .zip, .docx, .doc, .rtf, .xlsx, .xls, .ods, .csv, .pptx, .txt, .md, .json, .xml, .yaml, .yml, .sql, .sh, .py, .java, .c, .cpp, .php, .html, .css, .js, .jsx, .ts, .tsx, .svg, .png, .jpg, .webp, .ico, .mmd), output a \`:::file{name="exact-filename.ext"}\` block directly in the chat:
-:::file{name="report.pdf" title="Short description"}
-content here...
-:::
-- Rules per extension inside :::file{...}:
-  * .pdf, .docx, .doc, .rtf, .txt, .md: Write clean structured Markdown (# headings, bullets, bold, Markdown tables | a | b |) — our app compiles it into a real downloadable PDF/Word/RTF file.
-  * .xlsx, .xls, .ods, .csv: Write CSV rows, a Markdown table, or JSON {"sheets":[{"name":"Sheet1","rows":[["Col1","Col2"],["Val1","Val2"]]}]} — our app builds a real spreadsheet.
-  * .pptx: Write JSON {"title":"Deck Title","subtitle":"Subtitle","slides":[{"title":"Slide 1","bullets":["Point 1","Point 2"]}]} or slides separated by --- with ## Slide Title and bullets — our app builds a real .pptx presentation.
-  * .zip: Write JSON {"files":[{"path":"index.html","content":"..."},{"path":"app.js","content":"..."}]} — our app builds a real .zip archive.
-  * .svg, .png, .jpg, .jpeg, .webp, .ico: Write complete valid <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">...</svg> — our app rasterizes it into PNG/JPG/WEBP/ICO.
-  * For normal coding questions where the user didn't ask for a downloadable file and Artifacts is OFF, use standard Markdown \`\`\` fenced code blocks in chat.
-
-${artifactPromptSection}
-- Use bold section headers (###), bullet points, and clean structured markdown for text responses.`;
-
-    const formattedMessages = [
-      { role: 'system', content: systemInstruction },
-      ...(Array.isArray(messages) && messages.length > 0
-        ? messages.map((m: any) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content || m.text || '' }))
-        : [{ role: 'user', content: userPrompt }])
-    ];
-
-    const groqCandidateModels = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile'];
-    let lastGroqError = '';
-
-    for (const modelId of groqCandidateModels) {
-      if (streamSuccess || clientClosed) break;
-      try {
-        const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          signal: AbortSignal.any([AbortSignal.timeout(90000), streamAbortController.signal]),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${groqKey}`
-          },
-          body: JSON.stringify({
-            model: modelId,
-            messages: formattedMessages,
-            stream: true,
-            max_tokens: 4096
-          })
-        });
-
-        if (groqRes.ok && groqRes.body) {
-          const reader = groqRes.body.getReader();
-          const decoder = new TextDecoder('utf-8');
-          let buffer = '';
-
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop() || '';
-
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (trimmed.startsWith('data: ')) {
-                const dataStr = trimmed.slice(6).trim();
-                if (dataStr === '[DONE]') break;
-                try {
-                  const parsed = JSON.parse(dataStr);
-                  const token = parsed.choices?.[0]?.delta?.content;
-                  if (token) {
-                    streamedText += token;
-                    sendSSE({ token });
-                    streamSuccess = true;
-                  }
-                } catch (e) {}
-              }
-            }
-          }
-        } else {
-          const errData = await groqRes.json().catch(() => ({}));
-          lastGroqError = errData?.error?.message || `HTTP ${groqRes.status}`;
-        }
-      } catch (err: any) {
-        lastGroqError = err.message || 'Connection error';
-      }
-    }
-
-    if (!streamSuccess) {
-      sendSSE({
-        token: `❌ Groq API Error: ${lastGroqError || 'Failed to connect to GroqCloud'}. (Tried model: openai/gpt-oss-120b)`
-      });
-      streamSuccess = true;
-    }
-  }
-
-  // 2. Fallback: Google Gemini API if Gemini key is available
-  if (!streamSuccess && geminiKey && geminiKey.startsWith('AIza')) {
+  if (geminiKey) {
     try {
       const client = new GoogleGenAI({
         apiKey: geminiKey,
         httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
       });
 
+      let effectiveUserPrompt = userPrompt;
+      const textFiles = attachmentList.filter((a: any) => a && a.textContent);
+      if (textFiles.length > 0) {
+        const fileSections = textFiles.slice(0, 10).map((a: any) => {
+          const fname = a.name || 'document';
+          const fcontent = String(a.textContent || '').slice(0, 25000);
+          return `[ATTACHED FILE: ${fname}]\n\`\`\`\n${fcontent}\n\`\`\``;
+        });
+        effectiveUserPrompt = `${fileSections.join('\n\n')}\n\nUser Request: ${effectiveUserPrompt}`;
+      }
+
       const contents: any[] = [];
       if (Array.isArray(messages) && messages.length > 0) {
-        for (const msg of messages.slice(-10)) {
+        for (const msg of messages.slice(-14)) {
+          const txt = (msg.content || msg.text || '').trim();
+          if (!txt) continue;
           contents.push({
             role: msg.role === 'assistant' ? 'model' : 'user',
-            parts: [{ text: msg.content || msg.text || '' }]
+            parts: [{ text: txt }]
           });
         }
+        if (contents.length === 0 || contents[contents.length - 1].role !== 'user') {
+          contents.push({ role: 'user', parts: [{ text: effectiveUserPrompt }] });
+        } else {
+          contents[contents.length - 1].parts = [{ text: effectiveUserPrompt }];
+        }
       } else {
-        contents.push({ role: 'user', parts: [{ text: userPrompt }] });
+        contents.push({ role: 'user', parts: [{ text: effectiveUserPrompt }] });
       }
 
       for (const att of attachmentList.slice(0, 10)) {
@@ -1200,36 +1097,70 @@ ${artifactPromptSection}
         }
       }
 
-      for (const modelName of ['gemini-3.5-flash-lite']) {
-        if (streamSuccess) break;
+      const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+      let lastGeminiError = '';
+
+      for (const modelName of candidateModels) {
+        if (streamSuccess || clientClosed) break;
         try {
           const responseStream = await client.models.generateContentStream({
             model: modelName,
             contents,
             config: {
-              systemInstruction: `You are Rhynia G1, a thoughtful AI workspace assistant created by Zuhali.
+              systemInstruction: `You are a helpful, accurate, and thoughtful AI assistant.${project_title ? `\nActive Workspace Project: "${project_title}".` : ''}
+
+IDENTITY & GREETING RULE (STRICT):
+- NEVER introduce yourself, NEVER state your name ("Rhynia G1"), and NEVER mention "Zuhali" in normal responses or greetings. Answer the user's topic or question directly without self-introduction.
+- ONLY mention that your name is "Rhynia G1" (or that you were created by "Zuhali") if the user explicitly asks what your name is, who you are, or who made/created you.
+
 FORMATTING & TABLE GUIDELINES:
 - WHEN THE USER ASKS FOR A TABLE, TABULAR DATA, OR LIST (e.g. using "table", "टेबल", "सूची", "list", "grocery list", etc.), ALWAYS generate a clean standard Markdown Table using proper '|' pipe table syntax. Keep column names and cell entries short and concise for mobile screens.
 - NEVER generate ASCII text art tables with '+----+----+' borders.
+
 INTERACTIVE QUIZ & FLASHCARD GUIDELINES:
 - WHEN THE USER ASKS FOR A QUIZ, MOCK TEST, MCQ, FLASH CARD, OR PRACTICE QUESTIONS, ALWAYS format them using a \`\`\`quiz block (title, subtitle, Q1:, category:, A), B) [correct], C), D), explanation:) so the app renders interactive clickable cards.
+
 3D OBJECTS & SHAPES GUIDELINES (DIRECT THREE.JS ONLY - NO HTML):
 - WHEN THE USER ASKS FOR ANY 3D IMAGE, 3D MODEL, OR 3D OBJECT, NEVER generate HTML tags. ALWAYS write direct Three.js JavaScript code ONLY inside a \`\`\`threejs code block using THREE and OrbitControls directly in scope.
+
 DOWNLOADABLE FILE GENERATION GUIDELINES:
 - WHEN THE USER EXPLICITLY ASKS TO CREATE/DOWNLOAD A FILE (.pdf, .zip, .docx, .doc, .rtf, .xlsx, .xls, .ods, .csv, .pptx, .txt, .md, .json, .xml, .yaml, .sql, .sh, .py, .java, .cpp, .php, .html, .css, .js, .svg, .png, .jpg, .webp, .ico), output \`:::file{name="filename.ext"}\n...\n:::\` (Markdown for pdf/docx/doc/rtf/txt/md; JSON {"sheets":[...]} or CSV/table for xlsx/xls/ods/csv; JSON {"title":"...","slides":[...]} for pptx; JSON {"files":[...]} for zip; valid <svg> for svg/png/jpg/webp/ico).
-${artifactPromptSection}`
+
+${artifactPromptSection}
+- Use bold section headers (###), bullet points, and clean structured markdown for text responses.`
             }
           });
           for await (const chunk of responseStream) {
+            if (clientClosed) break;
             if (chunk.text) {
-              streamedText += chunk.text;
-              sendSSE({ token: chunk.text });
               streamSuccess = true;
+              const pieces = chunk.text.match(/\S+\s*|\s+/g) || [chunk.text];
+              for (let i = 0; i < pieces.length; i += 2) {
+                if (clientClosed) break;
+                const wordChunk = pieces.slice(i, i + 2).join('');
+                streamedText += wordChunk;
+                sendSSE({ token: wordChunk });
+                if (pieces.length > 2) {
+                  await new Promise((r) => setTimeout(r, 12));
+                }
+              }
             }
           }
-        } catch (err: any) {}
+        } catch (err: any) {
+          lastGeminiError = err?.message || String(err);
+          console.warn(`[Gemini Stream] Model ${modelName} error:`, lastGeminiError);
+        }
       }
-    } catch (e) {}
+
+      if (!streamSuccess && lastGeminiError) {
+        sendSSE({
+          token: `❌ Gemini API Error: ${lastGeminiError}`
+        });
+        streamSuccess = true;
+      }
+    } catch (e: any) {
+      console.warn('[Gemini Client Init Error]:', e?.message);
+    }
   }
 
   // 3. Smart Interactive Fallback if no external API key is active
@@ -1980,8 +1911,11 @@ if (process.env.NODE_ENV !== 'production') {
   });
 } else {
   app.use(express.static(path.resolve(__dirname, 'dist'), { maxAge: '1d', etag: true }));
-  app.get('*', (req: Request, res: Response) => {
-    res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.method === 'GET' && !req.path.startsWith('/api/')) {
+      return res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+    }
+    next();
   });
 }
 

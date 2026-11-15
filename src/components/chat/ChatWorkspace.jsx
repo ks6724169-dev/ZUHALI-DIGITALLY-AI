@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import {
   PanelLeft, MoreHorizontal, MoreVertical, Copy, Pencil, Share2, Pin,
   Archive, FolderPlus, Download, Flag, Trash2, GitBranch, Volume2,
-  Heart, ThumbsDown, RefreshCw, Folder, Camera, Mic,
+  Heart, ThumbsDown, RefreshCw, Folder, FolderKanban, Camera, Mic,
   X, Check, Square, Box, Layers, Sparkles, Maximize2, Minimize2, Plus,
   FileText, Printer, Send, Mail, MessageCircle, ExternalLink, Loader2, CheckCircle2, AlertCircle,
   Images, Video, Search, ArrowLeft, ChevronUp, ChevronDown
@@ -16,6 +16,7 @@ import NewChatIcon from '../common/NewChatIcon';
 import SendIcon from '../common/SendIcon';
 import SharePlaneIcon from '../common/SharePlaneIcon';
 import { extractReadableTextFromFile } from '../../utils/fileGenerator';
+import { getLibraryProjects, saveLibraryProjects } from '../../services/libraryService';
 import {
   initWorkspaceAuth,
   signInWithGoogleWorkspace,
@@ -39,6 +40,7 @@ export default function ChatWorkspace({
     isGenerating,
     speakingMessageId,
     startNewChat,
+    setConversationProject,
     togglePinChat,
     toggleArchiveChat,
     deleteChat,
@@ -56,6 +58,62 @@ export default function ChatWorkspace({
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState([]);
   const [attachOpen, setAttachOpen] = useState(false);
+  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const [savedProjects, setSavedProjects] = useState(() => getLibraryProjects(userKey));
+  const [createProjectModalOpen, setCreateProjectModalOpen] = useState(false);
+  const [newProjName, setNewProjName] = useState('');
+  const [newProjDesc, setNewProjDesc] = useState('');
+
+  useEffect(() => {
+    setSavedProjects(getLibraryProjects(userKey));
+  }, [userKey]);
+
+  const handleSelectProjectInChat = (proj) => {
+    const normalizedProj = {
+      ...proj,
+      folderName:
+        proj.folderName ||
+        proj.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 32) ||
+        'zuhali-project'
+    };
+    if (setConversationProject && currentConv?.id) {
+      setConversationProject(currentConv.id, normalizedProj);
+    }
+    setProjectPickerOpen(false);
+  };
+
+  const handleCreateProjectFromChat = (e) => {
+    e.preventDefault();
+    const trimmedName = newProjName.trim();
+    if (!trimmedName) return;
+
+    const folderName =
+      trimmedName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 32) ||
+      `project-${Date.now()}`;
+
+    const newProj = {
+      id: 'proj_' + Date.now(),
+      name: trimmedName,
+      folderName,
+      description: newProjDesc.trim(),
+      updatedAt: 'Today',
+      fileCount: 0,
+      files: []
+    };
+
+    const currentList = getLibraryProjects(userKey);
+    const updatedList = [newProj, ...currentList];
+    saveLibraryProjects(userKey, updatedList);
+    setSavedProjects(updatedList);
+
+    if (setConversationProject && currentConv?.id) {
+      setConversationProject(currentConv.id, newProj);
+    }
+
+    setNewProjName('');
+    setNewProjDesc('');
+    setCreateProjectModalOpen(false);
+  };
   const [artifactMode, setArtifactMode] = useState(() => {
     try {
       return localStorage.getItem('zuhali_artifact_mode') === 'true';
@@ -787,11 +845,15 @@ export default function ChatWorkspace({
   // Close popups when clicking outside
   useEffect(() => {
     const handleOutsideClick = (e) => {
+      if (!e.target || !document.body.contains(e.target)) return;
       if (menuOpen && !e.target.closest('.topbar .menu-anchor')) {
         setMenuOpen(false);
       }
       if (attachOpen && !e.target.closest('.attach-anchor')) {
         setAttachOpen(false);
+      }
+      if (projectPickerOpen && !e.target.closest('.attach-anchor') && !e.target.closest('.project-select-popup')) {
+        setProjectPickerOpen(false);
       }
       if (modeMenuOpen && !e.target.closest('.mode-anchor')) {
         setModeMenuOpen(false);
@@ -813,7 +875,7 @@ export default function ChatWorkspace({
     };
 
     const convEl = conversationRef.current;
-    if (menuOpen || attachOpen || modeMenuOpen || activeUserMenu !== null || activeResponseMenu !== null) {
+    if (menuOpen || attachOpen || projectPickerOpen || modeMenuOpen || activeUserMenu !== null || activeResponseMenu !== null) {
       document.addEventListener('pointerdown', handleOutsideClick);
       document.addEventListener('click', handleOutsideClick);
     }
@@ -827,7 +889,7 @@ export default function ChatWorkspace({
       convEl?.removeEventListener('scroll', handleViewportChange);
       window.removeEventListener('resize', handleViewportChange);
     };
-  }, [menuOpen, attachOpen, modeMenuOpen, activeUserMenu, activeResponseMenu]);
+  }, [menuOpen, attachOpen, projectPickerOpen, modeMenuOpen, activeUserMenu, activeResponseMenu]);
 
   useEffect(() => {
     const unsub = initWorkspaceAuth(
@@ -1439,15 +1501,23 @@ export default function ChatWorkspace({
           </div>
         ) : (
           <>
-            <div className="header-left">
-              <button
-                className="icon-button"
-                aria-label={t('openSidebar')}
-                title={t('openSidebar')}
-                onClick={onToggleSidebar}
-              >
-                <PanelLeft size={19} />
-              </button>
+            <div className="header-left-group">
+              <div className="header-left">
+                <button
+                  className="icon-button"
+                  aria-label={t('openSidebar')}
+                  title={t('openSidebar')}
+                  onClick={onToggleSidebar}
+                >
+                  <PanelLeft size={19} />
+                </button>
+              </div>
+              {currentConv?.activeProject?.name && (
+                <div className="header-project-badge" title={currentConv.activeProject.name}>
+                  <Folder size={15} />
+                  <span>{currentConv.activeProject.name}</span>
+                </div>
+              )}
             </div>
 
             {hasConversation && (
@@ -1536,7 +1606,11 @@ export default function ChatWorkspace({
           <div ref={messageListRef} className="message-list">
             {currentMessages.map((message) => (
               <article
-                className={message.assistant ? 'message assistant-message' : 'message user-message'}
+                className={
+                  message.assistant
+                    ? `message assistant-message${message.isStreaming && message.text ? ' is-streaming-live' : ''}`
+                    : 'message user-message'
+                }
                 key={message.id}
               >
                 {message.assistant ? (
@@ -2087,9 +2161,15 @@ export default function ChatWorkspace({
               <div className="menu-anchor attach-anchor">
                 <button
                   type="button"
-                  className={`plus-button ${attachOpen ? 'is-open' : ''}`}
+                  className={`plus-button ${attachOpen || projectPickerOpen ? 'is-open' : ''}`}
                   aria-label={t('addAttachment')}
-                  onClick={() => setAttachOpen((v) => !v)}
+                  onClick={() => {
+                    if (projectPickerOpen) {
+                      setProjectPickerOpen(false);
+                    } else {
+                      setAttachOpen((v) => !v);
+                    }
+                  }}
                 >
                   <Plus size={22} strokeWidth={2.2} />
                 </button>
@@ -2127,6 +2207,18 @@ export default function ChatWorkspace({
                           ON
                         </span>
                       )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setAttachOpen(false);
+                        setSavedProjects(getLibraryProjects(userKey));
+                        setProjectPickerOpen(true);
+                      }}
+                    >
+                      <FolderKanban size={19} strokeWidth={2.1} />
+                      <span>{t('project')}</span>
                     </button>
                     <button
                       type="button"
@@ -2168,6 +2260,44 @@ export default function ChatWorkspace({
                       <Folder size={19} strokeWidth={2.1} />
                       <span>{t('files')}</span>
                     </button>
+                  </div>
+                )}
+                {!isComposerExpanded && projectPickerOpen && (
+                  <div className="project-select-popup" onClick={(e) => e.stopPropagation()}>
+                    <div className="project-select-header">{t('selectYourProject')}</div>
+                    <div className="project-select-divider" />
+                    <div className="project-select-list">
+                      {savedProjects.map((proj) => {
+                        const isSelected =
+                          (proj.id && currentConv?.activeProject?.id === proj.id) ||
+                          (proj.folderName && currentConv?.activeProject?.folderName === proj.folderName);
+                        return (
+                          <button
+                            key={proj.id}
+                            type="button"
+                            className={`project-select-item ${isSelected ? 'is-selected' : ''}`}
+                            onClick={() => handleSelectProjectInChat(proj)}
+                          >
+                            <Folder size={19} strokeWidth={2} />
+                            <span>{proj.name}</span>
+                            {isSelected && <Check size={16} className="project-select-check" />}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        className="project-select-item project-select-new-btn"
+                        onClick={() => {
+                          setProjectPickerOpen(false);
+                          setNewProjName('');
+                          setNewProjDesc('');
+                          setCreateProjectModalOpen(true);
+                        }}
+                      >
+                        <FolderPlus size={19} strokeWidth={2} />
+                        <span>{t('newProject')}</span>
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -2375,10 +2505,16 @@ export default function ChatWorkspace({
             <div className="menu-anchor attach-anchor">
               <button
                 type="button"
-                className={`plus-button composer-expanded-plus ${attachOpen ? 'is-open' : ''}`}
+                className={`plus-button composer-expanded-plus ${attachOpen || projectPickerOpen ? 'is-open' : ''}`}
                 aria-label={t('addAttachment')}
                 title={t('addAttachment')}
-                onClick={() => setAttachOpen((v) => !v)}
+                onClick={() => {
+                  if (projectPickerOpen) {
+                    setProjectPickerOpen(false);
+                  } else {
+                    setAttachOpen((v) => !v);
+                  }
+                }}
               >
                 <Plus size={23} strokeWidth={2.2} />
               </button>
@@ -2416,6 +2552,18 @@ export default function ChatWorkspace({
                         ON
                       </span>
                     )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setAttachOpen(false);
+                      setSavedProjects(getLibraryProjects(userKey));
+                      setProjectPickerOpen(true);
+                    }}
+                  >
+                    <FolderKanban size={19} strokeWidth={2.1} />
+                    <span>{t('project')}</span>
                   </button>
                   <button
                     type="button"
@@ -2457,6 +2605,44 @@ export default function ChatWorkspace({
                     <Folder size={19} strokeWidth={2.1} />
                     <span>{t('files')}</span>
                   </button>
+                </div>
+              )}
+              {projectPickerOpen && (
+                <div className="project-select-popup" onClick={(e) => e.stopPropagation()}>
+                  <div className="project-select-header">{t('selectYourProject')}</div>
+                  <div className="project-select-divider" />
+                  <div className="project-select-list">
+                    {savedProjects.map((proj) => {
+                      const isSelected =
+                        (proj.id && currentConv?.activeProject?.id === proj.id) ||
+                        (proj.folderName && currentConv?.activeProject?.folderName === proj.folderName);
+                      return (
+                        <button
+                          key={proj.id}
+                          type="button"
+                          className={`project-select-item ${isSelected ? 'is-selected' : ''}`}
+                          onClick={() => handleSelectProjectInChat(proj)}
+                        >
+                          <Folder size={19} strokeWidth={2} />
+                          <span>{proj.name}</span>
+                          {isSelected && <Check size={16} className="project-select-check" />}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className="project-select-item project-select-new-btn"
+                      onClick={() => {
+                        setProjectPickerOpen(false);
+                        setNewProjName('');
+                        setNewProjDesc('');
+                        setCreateProjectModalOpen(true);
+                      }}
+                    >
+                      <FolderPlus size={19} strokeWidth={2} />
+                      <span>{t('newProject')}</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -2841,6 +3027,58 @@ export default function ChatWorkspace({
           </div>
           <div className="select-text-body">
             {selectTextModal.text}
+          </div>
+        </div>
+      )}
+
+      {createProjectModalOpen && (
+        <div
+          className="chat-project-modal-backdrop"
+          onClick={() => setCreateProjectModalOpen(false)}
+        >
+          <div className="create-project-modal" onClick={(e) => e.stopPropagation()}>
+            <h2>{t('createNewProject')}</h2>
+            <form onSubmit={handleCreateProjectFromChat}>
+              <div className="project-input-group">
+                <label htmlFor="chat-proj-name">{t('projectName')}</label>
+                <input
+                  id="chat-proj-name"
+                  type="text"
+                  required
+                  autoFocus
+                  placeholder={t('enterProjectName')}
+                  value={newProjName}
+                  onChange={(e) => setNewProjName(e.target.value)}
+                />
+              </div>
+
+              <div className="project-input-group">
+                <label htmlFor="chat-proj-desc">{t('descriptionOptional')}</label>
+                <textarea
+                  id="chat-proj-desc"
+                  placeholder={t('enterProjectDesc')}
+                  rows={3}
+                  value={newProjDesc}
+                  onChange={(e) => setNewProjDesc(e.target.value)}
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="create-project-submit-btn"
+                disabled={!newProjName.trim()}
+              >
+                {t('createProject')}
+              </button>
+
+              <button
+                type="button"
+                className="create-project-cancel-btn"
+                onClick={() => setCreateProjectModalOpen(false)}
+              >
+                {t('cancel')}
+              </button>
+            </form>
           </div>
         </div>
       )}

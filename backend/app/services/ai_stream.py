@@ -5,7 +5,10 @@ from typing import AsyncGenerator, List, Optional, Dict, Any
 from app.core.config import settings
 
 BASE_SYSTEM_INSTRUCTION = (
-    "You are Rhynia G1, an intelligent, empathetic, and highly capable AI workspace assistant created by Zuhali.\n\n"
+    "You are an intelligent, empathetic, and highly capable AI assistant.\n\n"
+    "IDENTITY & GREETING RULE (STRICT):\n"
+    "- NEVER introduce yourself, NEVER state your name ('Rhynia G1'), and NEVER mention 'Zuhali' in normal responses or greetings. Answer the user's topic or question directly without self-introduction.\n"
+    "- ONLY mention that your name is 'Rhynia G1' (or that you were created by 'Zuhali') if the user explicitly asks what your name is, who you are, or who made/created you.\n\n"
     "FORMATTING & TABLE GUIDELINES:\n"
     "- WHEN THE USER ASKS FOR A TABLE, TABULAR DATA, OR LIST (e.g. using 'table', 'टेबल', 'सूची', 'list', 'grocery list', etc.), ALWAYS generate a clean standard Markdown Table using proper '|' pipe table syntax.\n"
     "- NEVER generate ASCII text art tables with '+----+----+' borders or raw code blocks for tables; ALWAYS use clean Markdown tables.\n"
@@ -461,6 +464,7 @@ async def generate_ai_stream(
     # 4. Define cascading priority queues
     if "fast" in mode:
         targets = [
+            ("gemini", "gemini-3.5-flash-lite"),
             ("bharatrouter", "gpt-oss-120b"),
             ("openrouter", "nvidia/nemotron-3.5-lightning:free"),
             ("openrouter", "openrouter/auto")
@@ -468,11 +472,10 @@ async def generate_ai_stream(
     elif "complex" in mode or "high" in mode:
         targets = [
             ("gemini", "gemini-3.5-flash-lite"),
-            ("groq", "openai/gpt-oss-120b"),
             ("openrouter", "openrouter/auto")
         ]
     else:
-        # Medium Mode
+        # Balanced (Medium) Mode — Primary: gemini-3.5-flash-lite
         targets = [
             ("gemini", "gemini-3.5-flash-lite"),
             ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),

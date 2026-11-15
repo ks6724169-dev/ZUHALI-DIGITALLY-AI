@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useRef } from 'r
 import { useAuth } from './AuthContext';
 import { notifyAICompletion } from '../services/notificationService';
 import { toSpokenText, splitSpeechChunks, detectSpeechLang } from '../utils/speechText';
+import { syncConversationToFirestore } from '../services/firebaseDb';
 
 const ChatContext = createContext();
 
@@ -50,6 +51,14 @@ export function ChatProvider({ children }) {
     return {};
   });
 
+  const [convProjectsMap, setConvProjectsMap] = useState(() => {
+    const saved = localStorage.getItem(`zuhali_conv_projects_${userKey}`);
+    if (saved) {
+      try { return JSON.parse(saved); } catch (e) {}
+    }
+    return {};
+  });
+
   const [isGenerating, setIsGenerating] = useState(false);
   const [activeFeedbackModal, setActiveFeedbackModal] = useState(null);
   const [activeRenameModal, setActiveRenameModal] = useState(null);
@@ -62,10 +71,12 @@ export function ChatProvider({ children }) {
       prevUserKeyRef.current = userKey;
       const savedConvs = localStorage.getItem(`zuhali_conversations_${userKey}`);
       const savedMsgs = localStorage.getItem(`zuhali_messages_map_${userKey}`);
+      const savedProjs = localStorage.getItem(`zuhali_conv_projects_${userKey}`);
       const savedActive = localStorage.getItem(`zuhali_active_conv_${userKey}`);
 
       let loadedConvs = [];
       let loadedMsgs = {};
+      let loadedProjs = {};
 
       if (savedConvs) {
         try { loadedConvs = JSON.parse(savedConvs) || []; } catch (e) {}
@@ -73,9 +84,13 @@ export function ChatProvider({ children }) {
       if (savedMsgs) {
         try { loadedMsgs = JSON.parse(savedMsgs) || {}; } catch (e) {}
       }
+      if (savedProjs) {
+        try { loadedProjs = JSON.parse(savedProjs) || {}; } catch (e) {}
+      }
 
       setConversations(loadedConvs);
       setMessagesMap(loadedMsgs);
+      setConvProjectsMap(loadedProjs);
       setActiveConvId(savedActive || (loadedConvs.length > 0 ? loadedConvs[0].id : 'conv_' + Date.now()));
     }
   }, [userKey]);
@@ -105,8 +120,18 @@ export function ChatProvider({ children }) {
   useEffect(() => {
     if (userKey) {
       safeSetItem(`zuhali_conversations_${userKey}`, JSON.stringify(conversations));
+      if (Array.isArray(conversations) && conversations.length > 0) {
+        syncConversationToFirestore(conversations[0]).catch(() => {});
+      }
     }
   }, [conversations, userKey]);
+
+  // Persist conversation project mapping for this specific user
+  useEffect(() => {
+    if (userKey) {
+      safeSetItem(`zuhali_conv_projects_${userKey}`, JSON.stringify(convProjectsMap));
+    }
+  }, [convProjectsMap, userKey]);
 
   // Persist messages for this specific user safely without quota errors
   useEffect(() => {
@@ -147,11 +172,36 @@ export function ChatProvider({ children }) {
   }, [activeConvId, userKey]);
 
   const currentMessages = messagesMap[activeConvId] || [];
-  const currentConv = conversations.find((c) => c.id === activeConvId) || {
-    id: activeConvId,
-    title: 'New chat',
-    isPinned: false,
-    isArchived: false
+  const activeProjectForCurrent =
+    conversations.find((c) => c.id === activeConvId)?.activeProject ||
+    convProjectsMap[activeConvId] ||
+    null;
+
+  const currentConv = {
+    ...(conversations.find((c) => c.id === activeConvId) || {
+      id: activeConvId,
+      title: 'New chat',
+      isPinned: false,
+      isArchived: false
+    }),
+    activeProject: activeProjectForCurrent
+  };
+
+  // Associate or clear a project for a conversation
+  const setConversationProject = (convId, projectObj) => {
+    if (!convId) return;
+    setConvProjectsMap((prev) => {
+      const next = { ...prev };
+      if (projectObj) {
+        next[convId] = projectObj;
+      } else {
+        delete next[convId];
+      }
+      return next;
+    });
+    setConversations((prev) =>
+      prev.map((c) => (c.id === convId ? { ...c, activeProject: projectObj || null } : c))
+    );
   };
 
   // Create new chat
@@ -200,6 +250,11 @@ export function ChatProvider({ children }) {
       delete copy[convId];
       return copy;
     });
+    setConvProjectsMap((prev) => {
+      const copy = { ...prev };
+      delete copy[convId];
+      return copy;
+    });
     if (activeConvId === convId) {
       const remaining = conversations.filter((c) => c.id !== convId);
       if (remaining.length > 0) {
@@ -222,6 +277,10 @@ export function ChatProvider({ children }) {
     const exists = conversations.some((c) => c.id === targetConvId);
     const firstAttName = rawAttachments[0]?.name;
     const autoTitle = text.trim() ? (text.trim().slice(0, 30) + (text.length > 30 ? '...' : '')) : (firstAttName || 'New chat');
+    const attachedProject =
+      conversations.find((c) => c.id === targetConvId)?.activeProject ||
+      convProjectsMap[targetConvId] ||
+      null;
 
     // If this conversation is not yet in the recent chats list, add it!
     if (!exists) {
@@ -230,6 +289,7 @@ export function ChatProvider({ children }) {
         title: autoTitle,
         isPinned: false,
         isArchived: false,
+        activeProject: attachedProject,
         updatedAt: new Date().toISOString()
       };
       setConversations((prev) => [newConv, ...prev]);
@@ -307,6 +367,8 @@ export function ChatProvider({ children }) {
           mode: options?.mode || 'medium',
           artifact_mode: Boolean(options?.artifactMode),
           artifact_sub_mode: options?.artifactSubMode || 'default',
+          project_title: attachedProject?.name || null,
+          project_name: attachedProject?.folderName || null,
           user_email: user?.email || null
         })
       });
@@ -328,32 +390,42 @@ export function ChatProvider({ children }) {
         const lines = buffer.split('\n');
         buffer = lines.pop(); // keep last incomplete line in buffer
 
+        const batchTokens = [];
         for (const line of lines) {
           const trimmed = line.trim();
           if (trimmed.startsWith('data: ')) {
             try {
               const payload = JSON.parse(trimmed.slice(6));
-
-              // Token Streaming
               if (payload.token) {
-                accumulatedText += payload.token;
-                setMessagesMap((prev) => {
-                  const msgs = prev[targetConvId] || [];
-                  return {
-                    ...prev,
-                    [targetConvId]: msgs.map((m) =>
-                      m.id === assistantMessageId ? { ...m, text: accumulatedText } : m
-                    )
-                  };
-                });
+                const subPieces = String(payload.token).match(/\S+\s*|\s+/g) || [String(payload.token)];
+                for (let i = 0; i < subPieces.length; i += 2) {
+                  batchTokens.push(subPieces.slice(i, i + 2).join(''));
+                }
               }
             } catch (err) {}
+          }
+        }
+
+        for (let idx = 0; idx < batchTokens.length; idx++) {
+          accumulatedText += batchTokens[idx];
+          const snapshotText = accumulatedText;
+          setMessagesMap((prev) => {
+            const msgs = prev[targetConvId] || [];
+            return {
+              ...prev,
+              [targetConvId]: msgs.map((m) =>
+                m.id === assistantMessageId ? { ...m, text: snapshotText } : m
+              )
+            };
+          });
+          if (batchTokens.length > 1 && idx < batchTokens.length - 1) {
+            await new Promise((r) => setTimeout(r, 12));
           }
         }
       }
     } catch (err) {
       console.warn('[SSE Stream Fallback]:', err.message);
-      const fallbackReply = `I am Rhynia G1. I processed your request: "${text || rawAttachments[0]?.name || 'attachment'}".`;
+      const fallbackReply = `I processed your request: "${text || rawAttachments[0]?.name || 'attachment'}".`;
       let currentText = '';
       for (const word of fallbackReply.split(' ')) {
         await new Promise((r) => setTimeout(r, 30));
@@ -668,6 +740,7 @@ export function ChatProvider({ children }) {
         setActiveRenameModal,
         startNewChat,
         selectChat,
+        setConversationProject,
         renameChat,
         togglePinChat,
         toggleArchiveChat,

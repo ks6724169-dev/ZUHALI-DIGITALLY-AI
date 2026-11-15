@@ -14,14 +14,14 @@ import {
   formatFileSize
 } from '../../services/libraryService';
 
-export default function LibraryScreen({ onClose }) {
+export default function LibraryScreen({ onClose, initialView = 'main' }) {
   const { user } = useAuth();
   const { sendMessage, conversations, selectChat, setConversationProject } = useChat();
   const { t } = useLanguage();
   const userKey = user?.email ? user.email.toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guest';
 
   // Navigation: 'main' | 'upload' | 'photos' | 'videos' | 'documents' | 'projects' | 'ai-generate'
-  const [currentView, setCurrentView] = useState('main');
+  const [currentView, setCurrentView] = useState(initialView || 'main');
   const [files, setFiles] = useState(() => getLibraryFiles(userKey));
   const [projects, setProjects] = useState(() => getLibraryProjects(userKey));
 
@@ -125,9 +125,15 @@ export default function LibraryScreen({ onClose }) {
     e.preventDefault();
     if (!newProjectName.trim()) return;
 
+    const trimmedName = newProjectName.trim();
+    const folderName =
+      trimmedName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 32) ||
+      `project-${Date.now()}`;
+
     const newProj = {
       id: 'proj_' + Date.now(),
-      name: newProjectName.trim(),
+      name: trimmedName,
+      folderName,
       description: newProjectDesc.trim(),
       updatedAt: 'Today',
       fileCount: 0,
@@ -154,12 +160,24 @@ export default function LibraryScreen({ onClose }) {
     setActiveMenuId(null);
 
     // If attached to any active conversation, clear project association
-    if (conversations && target?.folderName && setConversationProject) {
-      conversations.forEach((c) => {
-        if (c.activeProject?.folderName === target.folderName) {
-          setConversationProject(c.id, null);
-        }
-      });
+    if (target && setConversationProject) {
+      if (
+        currentConv?.id &&
+        ((target.id && currentConv.activeProject?.id === target.id) ||
+          (target.folderName && currentConv.activeProject?.folderName === target.folderName))
+      ) {
+        setConversationProject(currentConv.id, null);
+      }
+      if (conversations) {
+        conversations.forEach((c) => {
+          if (
+            (target.id && c.activeProject?.id === target.id) ||
+            (target.folderName && c.activeProject?.folderName === target.folderName)
+          ) {
+            setConversationProject(c.id, null);
+          }
+        });
+      }
     }
 
     // Sync delete to backend disk
@@ -177,21 +195,21 @@ export default function LibraryScreen({ onClose }) {
     }
   };
 
-  // Open Project in Chat
+  // Open Project in Chat (Starts a new chat linked to this project)
   const handleOpenInChat = (proj) => {
     setActiveMenuId(null);
-    const existing = conversations?.find(
-      (c) => c.activeProject?.folderName === proj.folderName || c.id === proj.conversationId
-    );
-    if (existing) {
-      selectChat(existing.id);
-    } else {
-      const newConvId = 'conv_' + Date.now();
-      if (setConversationProject) {
-        setConversationProject(newConvId, proj);
-      }
-      selectChat(newConvId);
+    const normalizedProj = {
+      ...proj,
+      folderName:
+        proj.folderName ||
+        proj.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 32) ||
+        'zuhali-project'
+    };
+    const newConvId = 'conv_' + Date.now();
+    if (setConversationProject) {
+      setConversationProject(newConvId, normalizedProj);
     }
+    selectChat(newConvId);
     onClose();
   };
 
@@ -200,7 +218,6 @@ export default function LibraryScreen({ onClose }) {
     e?.preventDefault();
     if (!renamingProject || !renameProjectName.trim()) return;
 
-    const oldName = renamingProject.name;
     const oldFolder = renamingProject.folderName;
     const newName = renameProjectName.trim();
     const newFolder = newName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 32) || 'zuhali-project';
@@ -212,16 +229,32 @@ export default function LibraryScreen({ onClose }) {
     );
     updateProjects(updated);
 
-    if (conversations && setConversationProject) {
-      conversations.forEach((c) => {
-        if (c.activeProject?.folderName === oldFolder) {
-          setConversationProject(c.id, {
-            ...c.activeProject,
-            name: newName,
-            folderName: newFolder
-          });
-        }
-      });
+    if (setConversationProject) {
+      if (
+        currentConv?.id &&
+        ((renamingProject.id && currentConv.activeProject?.id === renamingProject.id) ||
+          (oldFolder && currentConv.activeProject?.folderName === oldFolder))
+      ) {
+        setConversationProject(currentConv.id, {
+          ...currentConv.activeProject,
+          name: newName,
+          folderName: newFolder
+        });
+      }
+      if (conversations) {
+        conversations.forEach((c) => {
+          if (
+            (renamingProject.id && c.activeProject?.id === renamingProject.id) ||
+            (oldFolder && c.activeProject?.folderName === oldFolder)
+          ) {
+            setConversationProject(c.id, {
+              ...c.activeProject,
+              name: newName,
+              folderName: newFolder
+            });
+          }
+        });
+      }
     }
 
     setRenamingProject(null);
@@ -591,7 +624,11 @@ export default function LibraryScreen({ onClose }) {
         {currentView === 'projects' && (
           <div className="library-page">
             <header className="library-sub-header">
-              <button className="library-back-btn" onClick={() => setCurrentView('main')} aria-label={t('back')}>
+              <button
+                className="library-back-btn"
+                onClick={() => (initialView === 'projects' ? onClose() : setCurrentView('main'))}
+                aria-label={t('back')}
+              >
                 <ArrowLeft size={20} />
               </button>
               <h2>{t('projects')}</h2>

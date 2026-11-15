@@ -1,0 +1,146 @@
+{
+  "entities": {
+    "Project": {
+      "title": "Project",
+      "description": "A user workspace project stored in the Library and attachable to chats.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Unique project identifier."
+        },
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the project owner."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Display name of the project."
+        },
+        "folderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Normalized folder slug for the project."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Optional project description."
+        },
+        "filesCount": {
+          "type": "integer",
+          "description": "Number of files associated with the project."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "folderName",
+        "description",
+        "filesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "A user chat conversation metadata record.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Unique conversation identifier."
+        },
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the conversation owner."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Title of the conversation."
+        },
+        "isPinned": {
+          "type": "boolean",
+          "description": "Whether the conversation is pinned."
+        },
+        "isArchived": {
+          "type": "boolean",
+          "description": "Whether the conversation is archived."
+        },
+        "projectId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional linked project ID."
+        },
+        "projectName": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional linked project display name."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "isPinned",
+        "isArchived",
+        "projectId",
+        "projectName",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": {
+        "$ref": "#/entities/Project"
+      },
+      "description": "User-owned workspace projects stored under the authenticated user's namespace."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": {
+        "$ref": "#/entities/Conversation"
+      },
+      "description": "User-owned chat conversations stored under the authenticated user's namespace."
+    }
+  }
+}

@@ -37,8 +37,12 @@ class Settings:
     SUPABASE_JWKS_URL: str = os.getenv("SUPABASE_JWKS_URL", "")
 
     # --- Multi-AI Inference Providers ---
-    # 1. Google Gemini AI API
-    GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
+    # 1. Google Gemini AI API (Prioritizes GEMINI_API_KEY2 from Secrets)
+    GEMINI_API_KEY: str = (
+        os.getenv("GEMINI_API_KEY2")
+        or os.getenv("GEMINI_API_KEY_2")
+        or (os.getenv("GEMINI_API_KEY", "") if os.getenv("GEMINI_API_KEY") != "MY_GEMINI_API_KEY" else "")
+    )
     
     # 2. Cloudflare Workers AI & Edge
     CLOUDFLARE_ACCOUNT_ID: str = os.getenv("CLOUDFLARE_ACCOUNT_ID", "")

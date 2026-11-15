@@ -1,4 +1,5 @@
 // Library Service for Zuhali AI - Real User Files, Media & Projects Storage
+import { syncProjectsToFirestore } from './firebaseDb';
 
 export const formatFileSize = (bytes) => {
   if (!bytes || bytes === 0) return '0 B';
@@ -41,5 +42,9 @@ export const getLibraryProjects = (userKey = 'guest') => {
 export const saveLibraryProjects = (userKey = 'guest', projects) => {
   try {
     localStorage.setItem(`zuhali_library_projects_${userKey}`, JSON.stringify(projects));
+    if (Array.isArray(projects)) {
+      syncProjectsToFirestore(projects).catch(() => {});
+    }
   } catch (e) {}
 };
+
