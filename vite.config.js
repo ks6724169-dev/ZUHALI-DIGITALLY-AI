@@ -12,6 +12,12 @@ export default defineConfig({
   },
   build: {
     chunkSizeWarningLimit: 1500,
+    modulePreload: {
+      resolveDependencies(filename, deps) {
+        // Only preload critical app and react chunks; defer heavy libraries until needed
+        return deps.filter(dep => !dep.includes('mermaid') && !dep.includes('three') && !dep.includes('codemirror') && !dep.includes('recharts'));
+      }
+    },
     rollupOptions: {
       output: {
         manualChunks(id) {

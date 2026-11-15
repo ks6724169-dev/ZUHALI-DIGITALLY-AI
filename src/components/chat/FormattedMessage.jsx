@@ -2,9 +2,6 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
 import katex from 'katex';
 import { marked } from 'marked';
 import Prism from 'prismjs';
-import mermaid from 'mermaid';
-import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   ResponsiveContainer, BarChart, Bar, LineChart, Line, AreaChart, Area,
   PieChart, Pie, Cell, XAxis, YAxis, Tooltip, CartesianGrid
@@ -42,12 +39,31 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 });
 
-mermaid.initialize({
-  startOnLoad: false,
-  theme: 'neutral',
-  securityLevel: 'strict',
-  suppressErrorRendering: true
-});
+// Lazy loaders for heavy libraries (Mermaid 5MB, Three.js 500KB)
+let mermaidPromise = null;
+function getMermaid() {
+  if (!mermaidPromise) {
+    mermaidPromise = import('mermaid').then((mod) => {
+      const m = mod.default || mod;
+      m.initialize({
+        startOnLoad: false,
+        theme: 'neutral',
+        securityLevel: 'strict',
+        suppressErrorRendering: true
+      });
+      return m;
+    });
+  }
+  return mermaidPromise;
+}
+
+let threePromise = null;
+function getThree() {
+  if (!threePromise) {
+    threePromise = import('three').then((mod) => mod.default || mod);
+  }
+  return threePromise;
+}
 
 // Custom Octocat/GitHub SVG Icon
 function GithubIcon({ size = 18, className = '' }) {
@@ -253,6 +269,7 @@ function MermaidCard({ code }) {
       if (!code || !code.trim()) return;
       try {
         const cleanCode = code.trim();
+        const mermaid = await getMermaid();
         const { svg } = await mermaid.render(renderId.current, cleanCode);
         if (active) {
           const safeSvg = DOMPurify.sanitize(svg, {
@@ -372,8 +389,13 @@ function ThreeDCard({ spec }) {
   wireframeRef.current = wireframe;
 
   useEffect(() => {
-    const container = mountRef.current;
-    if (!container) return;
+    let active = true;
+    let cleanup = null;
+
+    getThree().then((THREE) => {
+      if (!active) return;
+      const container = mountRef.current;
+      if (!container) return;
 
     // Dimensions
     const width = container.clientWidth || 340;
@@ -578,18 +600,24 @@ function ThreeDCard({ spec }) {
     };
     animate();
 
+      cleanup = () => {
+        cancelAnimationFrame(animId);
+        domEl.removeEventListener('mousedown', onDown);
+        domEl.removeEventListener('touchstart', onDown);
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('touchmove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        window.removeEventListener('touchend', onUp);
+        renderer.dispose();
+        if (geom) geom.dispose();
+        material.dispose();
+        container.innerHTML = '';
+      };
+    });
+
     return () => {
-      cancelAnimationFrame(animId);
-      domEl.removeEventListener('mousedown', onDown);
-      domEl.removeEventListener('touchstart', onDown);
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('touchmove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      window.removeEventListener('touchend', onUp);
-      renderer.dispose();
-      if (geom) geom.dispose();
-      material.dispose();
-      container.innerHTML = '';
+      active = false;
+      if (cleanup) cleanup();
     };
   }, [parsed]);
 

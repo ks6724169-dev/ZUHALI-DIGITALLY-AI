@@ -11,7 +11,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
 import { useLanguage } from '../../context/LanguageContext';
 import FormattedMessage from './FormattedMessage';
-import ArtifactsPanel from './ArtifactsPanel';
+const ArtifactsPanel = React.lazy(() => import('./ArtifactsPanel'));
 import NewChatIcon from '../common/NewChatIcon';
 import SendIcon from '../common/SendIcon';
 import SharePlaneIcon from '../common/SharePlaneIcon';
@@ -3084,18 +3084,20 @@ export default function ChatWorkspace({
       )}
 
       {activeArtifact && (
-        <ArtifactsPanel
-          artifact={activeArtifact}
-          artifacts={conversationArtifacts}
-          projectName={currentConv?.activeProject?.folderName || currentConv?.id || 'zuhali-project'}
-          initialTab={artifactInitialTab}
-          onInitialTabConsumed={() => setArtifactInitialTab(null)}
-          pendingTerminalCommand={pendingTerminalCommand}
-          onConsumePendingTerminalCommand={() => setPendingTerminalCommand('')}
-          onSandboxFilesUpdated={handleSandboxFilesUpdated}
-          onSelectArtifact={(art) => setActiveArtifact(art)}
-          onClose={closeArtifactPanel}
-        />
+        <React.Suspense fallback={null}>
+          <ArtifactsPanel
+            artifact={activeArtifact}
+            artifacts={conversationArtifacts}
+            projectName={currentConv?.activeProject?.folderName || currentConv?.id || 'zuhali-project'}
+            initialTab={artifactInitialTab}
+            onInitialTabConsumed={() => setArtifactInitialTab(null)}
+            pendingTerminalCommand={pendingTerminalCommand}
+            onConsumePendingTerminalCommand={() => setPendingTerminalCommand('')}
+            onSandboxFilesUpdated={handleSandboxFilesUpdated}
+            onSelectArtifact={(art) => setActiveArtifact(art)}
+            onClose={closeArtifactPanel}
+          />
+        </React.Suspense>
       )}
     </div>
   );
