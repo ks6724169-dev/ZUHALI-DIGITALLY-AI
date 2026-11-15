@@ -112,18 +112,33 @@ The {from_name} Team
     msg.attach(MIMEText(text_content, "plain"))
     msg.attach(MIMEText(html_content, "html"))
 
+    # Strategy 1: Port 465 SSL
     try:
         context = ssl.create_default_context()
-        with smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, context=context, timeout=12) as server:
+        with smtplib.SMTP_SSL(settings.SMTP_HOST, 465, context=context, timeout=10) as server:
             server.login(sender, password)
             server.sendmail(sender, recipient_email, msg.as_string())
-        
         store_otp(recipient_email, otp)
-        print(f"[SMTP DISPATCH] Successfully emailed OTP to {recipient_email}")
+        print(f"[SMTP DISPATCH] Successfully emailed OTP to {recipient_email} via Port 465 SSL")
         return True, "Email OTP sent successfully."
-    except Exception as e:
-        print(f"[SMTP ERROR] Failed to email {recipient_email}: {str(e)}")
-        return False, "Email delivery failed. Please check SMTP configuration."
+    except Exception as e1:
+        print(f"[SMTP Port 465 Notice] {type(e1).__name__}: {e1}, attempting Port 587 STARTTLS fallback...")
+
+    # Strategy 2: Port 587 STARTTLS (Default modern cloud submission port)
+    try:
+        context = ssl.create_default_context()
+        with smtplib.SMTP(settings.SMTP_HOST, 587, timeout=10) as server:
+            server.ehlo()
+            server.starttls(context=context)
+            server.ehlo()
+            server.login(sender, password)
+            server.sendmail(sender, recipient_email, msg.as_string())
+        store_otp(recipient_email, otp)
+        print(f"[SMTP DISPATCH] Successfully emailed OTP to {recipient_email} via Port 587 STARTTLS")
+        return True, "Email OTP sent successfully."
+    except Exception as e2:
+        print(f"[SMTP Port 587 Failed] {type(e2).__name__}: {e2}")
+        return False, f"Email delivery failed: {type(e2).__name__} ({str(e2)})"
 
 def send_sms_otp(phone_number: str, otp: str) -> tuple[bool, str]:
     """
