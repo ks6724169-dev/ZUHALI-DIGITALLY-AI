@@ -25,14 +25,6 @@ const HelpScreen = lazy(() => SettingsScreensModule().then(m => ({ default: m.He
 const PrivacyScreen = lazy(() => SettingsScreensModule().then(m => ({ default: m.PrivacyScreen })));
 const AboutScreen = lazy(() => SettingsScreensModule().then(m => ({ default: m.AboutScreen })));
 
-function LazyFallback() {
-  return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: '#10110f', color: '#f3f4f6' }}>
-      <div style={{ width: '40px', height: '40px', border: '3px solid rgba(255, 255, 255, 0.08)', borderTopColor: '#3b82f6', borderRadius: '50%', animation: 'zuhaliSpin 0.8s linear infinite' }} />
-    </div>
-  );
-}
-
 function MainAppShell() {
   const { authView } = useAuth();
   const { currentAccent } = useTheme();
@@ -45,61 +37,63 @@ function MainAppShell() {
       className="app-shell"
       style={{ '--accent-color': currentAccent?.value || '#16A34A' }}
     >
-      <Suspense fallback={<LazyFallback />}>
-        {authView !== 'app' ? (
-          <AuthScreen />
-        ) : activeScreen === 'settings' ? (
-          <SettingsScreen
-            onClose={() => setActiveScreen(null)}
-            onOpenSubScreen={(sub) => setActiveScreen(sub)}
-          />
-        ) : activeScreen === 'appearance' ? (
-          <AppearanceScreen onBack={() => setActiveScreen('settings')} />
-        ) : activeScreen === 'language' ? (
-          <LanguageScreen onBack={() => setActiveScreen('settings')} />
-        ) : activeScreen === 'notifications' ? (
-          <NotificationsScreen onBack={() => setActiveScreen('settings')} />
-        ) : activeScreen === 'privacy' ? (
-          <PrivacyScreen onBack={() => setActiveScreen('settings')} />
-        ) : activeScreen === 'storage' ? (
-          <StorageScreen onBack={() => setActiveScreen('settings')} />
-        ) : activeScreen === 'about' ? (
-          <AboutScreen onBack={() => setActiveScreen('settings')} />
-        ) : activeScreen === 'profile' ? (
-          <ProfileScreen onClose={() => setActiveScreen(null)} />
-        ) : activeScreen === 'billing' ? (
-          <BillingScreen onClose={() => setActiveScreen(null)} />
-        ) : activeScreen === 'help' ? (
-          <HelpScreen onClose={() => setActiveScreen(null)} />
-        ) : activeScreen === 'library' ? (
-          <LibraryScreen onClose={() => setActiveScreen(null)} />
-        ) : activeScreen === 'projects' ? (
-          <LibraryScreen initialView="projects" onClose={() => setActiveScreen(null)} />
-        ) : activeScreen === 'search' ? (
-          <ChatSearchScreen onClose={() => setActiveScreen(null)} />
-        ) : (
-          <>
-            <Sidebar
-              isOpen={sidebarOpen}
-              onClose={() => setSidebarOpen(false)}
-              onOpenProfile={() => setActiveScreen('profile')}
-              onOpenSettings={() => setActiveScreen('settings')}
-              onOpenBilling={() => setActiveScreen('billing')}
-              onOpenHelp={() => setActiveScreen('help')}
-              onOpenLibrary={() => setActiveScreen('library')}
-              onOpenProjects={() => setActiveScreen('projects')}
-              onOpenSearch={() => setActiveScreen('search')}
+      {authView !== 'app' ? (
+        <AuthScreen />
+      ) : (
+        <Suspense fallback={null}>
+          {activeScreen === 'settings' ? (
+            <SettingsScreen
+              onClose={() => setActiveScreen(null)}
+              onOpenSubScreen={(sub) => setActiveScreen(sub)}
             />
-            <ChatWorkspace
-              onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            />
-          </>
-        )}
+          ) : activeScreen === 'appearance' ? (
+            <AppearanceScreen onBack={() => setActiveScreen('settings')} />
+          ) : activeScreen === 'language' ? (
+            <LanguageScreen onBack={() => setActiveScreen('settings')} />
+          ) : activeScreen === 'notifications' ? (
+            <NotificationsScreen onBack={() => setActiveScreen('settings')} />
+          ) : activeScreen === 'privacy' ? (
+            <PrivacyScreen onBack={() => setActiveScreen('settings')} />
+          ) : activeScreen === 'storage' ? (
+            <StorageScreen onBack={() => setActiveScreen('settings')} />
+          ) : activeScreen === 'about' ? (
+            <AboutScreen onBack={() => setActiveScreen('settings')} />
+          ) : activeScreen === 'profile' ? (
+            <ProfileScreen onClose={() => setActiveScreen(null)} />
+          ) : activeScreen === 'billing' ? (
+            <BillingScreen onClose={() => setActiveScreen(null)} />
+          ) : activeScreen === 'help' ? (
+            <HelpScreen onClose={() => setActiveScreen(null)} />
+          ) : activeScreen === 'library' ? (
+            <LibraryScreen onClose={() => setActiveScreen(null)} />
+          ) : activeScreen === 'projects' ? (
+            <LibraryScreen initialView="projects" onClose={() => setActiveScreen(null)} />
+          ) : activeScreen === 'search' ? (
+            <ChatSearchScreen onClose={() => setActiveScreen(null)} />
+          ) : (
+            <>
+              <Sidebar
+                isOpen={sidebarOpen}
+                onClose={() => setSidebarOpen(false)}
+                onOpenProfile={() => setActiveScreen('profile')}
+                onOpenSettings={() => setActiveScreen('settings')}
+                onOpenBilling={() => setActiveScreen('billing')}
+                onOpenHelp={() => setActiveScreen('help')}
+                onOpenLibrary={() => setActiveScreen('library')}
+                onOpenProjects={() => setActiveScreen('projects')}
+                onOpenSearch={() => setActiveScreen('search')}
+              />
+              <ChatWorkspace
+                onToggleSidebar={() => setSidebarOpen((v) => !v)}
+              />
+            </>
+          )}
 
-        {/* Global Modals */}
-        <FeedbackModal />
-        <RenameModal />
-      </Suspense>
+          {/* Global Modals */}
+          <FeedbackModal />
+          <RenameModal />
+        </Suspense>
+      )}
     </main>
   );
 }
