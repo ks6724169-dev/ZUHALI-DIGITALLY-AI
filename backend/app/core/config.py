@@ -23,7 +23,10 @@ class Settings:
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         "https://zuhali.onrender.com",
-        "https://zuhali.vercel.app"
+        "https://zuhali-backend.onrender.com",
+        "https://zuhali.vercel.app",
+        "https://gen-lang-client-0501681852.web.app",
+        "https://gen-lang-client-0501681852.firebaseapp.com"
     ]
     
     # --- Supabase Database, Auth & Storage ---
