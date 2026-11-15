@@ -92,3 +92,31 @@ async def root():
     return {
         "message": "Welcome to Zuhali AI API Gateway. Use /docs for interactive Swagger API testing."
     }
+
+@app.on_event("startup")
+async def start_keep_alive_task():
+    """
+    Self-Ping Keep-Alive Worker:
+    Prevents Render free tier from sleeping by issuing a lightweight health ping
+    every 9 minutes (Render sleeps after 15 minutes of inactivity).
+    Works in tandem with external UptimeRobot 5-min pings for 100% 24/7 uptime.
+    """
+    import asyncio
+    import os
+    import httpx
+
+    async def _ping_loop():
+        await asyncio.sleep(30)
+        backend_url = os.getenv("RENDER_BACKEND_URL", "https://zuhali-backend.onrender.com").rstrip("/")
+        ping_target = f"{backend_url}/health"
+        while True:
+            try:
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    resp = await client.get(ping_target)
+                    print(f"[Keep-Alive Ping]: {ping_target} -> HTTP {resp.status_code}")
+            except Exception as e:
+                print(f"[Keep-Alive Ping Notice]: {e}")
+            await asyncio.sleep(540)
+
+    if os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID") or os.getenv("UPTIMEROBOT_API_KEY"):
+        asyncio.create_task(_ping_loop())
