@@ -1,9 +1,39 @@
+import json
+import urllib.request
+import urllib.parse
+from datetime import datetime, timezone
 import psycopg2
 from psycopg2 import pool
 from psycopg2.extras import RealDictCursor
 from contextlib import contextmanager
 from typing import Optional
 from app.core.config import settings
+
+def _supabase_rest_request(endpoint: str, method: str = "GET", data: dict = None):
+    """Execute authenticated HTTPS request to Supabase PostgREST API (Bypasses IPv6 / port blocks)."""
+    if not settings.SUPABASE_URL:
+        return None
+    url = f"{settings.SUPABASE_URL.rstrip('/')}/rest/v1{endpoint}"
+    key = settings.SUPABASE_SECRET_KEY or settings.SUPABASE_SERVICE_ROLE_KEY or settings.SUPABASE_ANON_KEY
+    if not key:
+        return None
+    headers = {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        "User-Agent": "Zuhali-Backend/1.0"
+    }
+    if method in ("POST", "PATCH", "PUT"):
+        headers["Prefer"] = "return=representation"
+    encoded_data = json.dumps(data).encode("utf-8") if data is not None else None
+    req = urllib.request.Request(url, data=encoded_data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            content = resp.read().decode("utf-8")
+            return json.loads(content) if content else {}
+    except Exception as e:
+        print(f"[Supabase REST Error] {method} {endpoint}: {e}")
+        return None
 
 _DB_POOL: Optional[pool.ThreadedConnectionPool] = None
 
@@ -135,7 +165,17 @@ def normalize_email(raw_email: str) -> tuple[str, str]:
     return cleaned, canonical
 
 def get_user_by_canonical(canonical_email: str):
-    """Fetch user profile from Supabase using canonical email."""
+    """Fetch user profile from Supabase using canonical email (REST first, then SQL fallback)."""
+    # 1. Supabase REST API (Fast, IPv6-immune, HTTPS)
+    try:
+        encoded_email = urllib.parse.quote(canonical_email)
+        res = _supabase_rest_request(f"/profiles?canonical_email=eq.{encoded_email}&select=*")
+        if res and isinstance(res, list) and len(res) > 0:
+            return dict(res[0])
+    except Exception as e:
+        print(f"[Supabase REST get_user_by_canonical Warning]: {e}")
+
+    # 2. PostgreSQL Connection Pool Fallback
     try:
         with get_db_cursor(commit=False) as cur:
             if not cur:
@@ -157,6 +197,41 @@ def save_pending_user(user_id: str, email: str, canonical_email: str, full_name:
     Insert or update a pending (unverified) user profile in Supabase.
     If the user is already verified, do NOT overwrite!
     """
+    # 1. Supabase REST API (Fast, IPv6-immune, HTTPS)
+    try:
+        encoded_email = urllib.parse.quote(canonical_email)
+        existing = _supabase_rest_request(f"/profiles?canonical_email=eq.{encoded_email}&select=id,is_verified")
+        if existing and isinstance(existing, list) and len(existing) > 0:
+            if existing[0].get("is_verified"):
+                return False  # Already verified, do not overwrite
+            # Update unverified pending user
+            _supabase_rest_request(
+                f"/profiles?canonical_email=eq.{encoded_email}",
+                method="PATCH",
+                data={
+                    "full_name": full_name,
+                    "password_hash": password_hash,
+                    "is_verified": False,
+                    "updated_at": datetime.now(timezone.utc).isoformat()
+                }
+            )
+            return True
+        else:
+            # Insert new pending user
+            res = _supabase_rest_request("/profiles", method="POST", data={
+                "id": user_id,
+                "email": email,
+                "canonical_email": canonical_email,
+                "full_name": full_name,
+                "password_hash": password_hash,
+                "is_verified": False
+            })
+            if res is not None:
+                return True
+    except Exception as e:
+        print(f"[Supabase REST save_pending_user Warning]: {e}")
+
+    # 2. PostgreSQL Connection Pool Fallback
     try:
         with get_db_cursor(commit=True) as cur:
             if not cur:
@@ -179,6 +254,22 @@ def save_pending_user(user_id: str, email: str, canonical_email: str, full_name:
 
 def mark_user_verified(canonical_email: str):
     """Mark an account as verified in Supabase permanently."""
+    # 1. Supabase REST API
+    try:
+        encoded_email = urllib.parse.quote(canonical_email)
+        _supabase_rest_request(
+            f"/profiles?canonical_email=eq.{encoded_email}",
+            method="PATCH",
+            data={
+                "is_verified": True,
+                "updated_at": datetime.now(timezone.utc).isoformat()
+            }
+        )
+        print(f"[Supabase REST] User {canonical_email} is now VERIFIED!")
+    except Exception as e:
+        print(f"[Supabase REST mark_user_verified Warning]: {e}")
+
+    # 2. PostgreSQL Connection Pool Fallback
     try:
         with get_db_cursor(commit=True) as cur:
             if not cur:
@@ -196,6 +287,21 @@ def mark_user_verified(canonical_email: str):
 
 def update_user_password(canonical_email: str, new_password_hash: str):
     """Update password hash for a verified user in Supabase."""
+    # 1. Supabase REST API
+    try:
+        encoded_email = urllib.parse.quote(canonical_email)
+        _supabase_rest_request(
+            f"/profiles?canonical_email=eq.{encoded_email}",
+            method="PATCH",
+            data={
+                "password_hash": new_password_hash,
+                "updated_at": datetime.now(timezone.utc).isoformat()
+            }
+        )
+    except Exception as e:
+        print(f"[Supabase REST update_user_password Warning]: {e}")
+
+    # 2. PostgreSQL Connection Pool Fallback
     try:
         with get_db_cursor(commit=True) as cur:
             if not cur:
@@ -213,6 +319,33 @@ def update_user_password(canonical_email: str, new_password_hash: str):
 def upsert_user_profile(user_id: str, email: str, full_name: str = ""):
     """Save or update user in Supabase public.profiles."""
     cleaned, canonical = normalize_email(email)
+    # 1. Supabase REST API
+    try:
+        encoded_email = urllib.parse.quote(canonical)
+        existing = _supabase_rest_request(f"/profiles?canonical_email=eq.{encoded_email}&select=id")
+        if existing and isinstance(existing, list) and len(existing) > 0:
+            _supabase_rest_request(
+                f"/profiles?canonical_email=eq.{encoded_email}",
+                method="PATCH",
+                data={
+                    "full_name": full_name,
+                    "is_verified": True,
+                    "updated_at": datetime.now(timezone.utc).isoformat()
+                }
+            )
+        else:
+            _supabase_rest_request("/profiles", method="POST", data={
+                "id": user_id,
+                "email": cleaned,
+                "canonical_email": canonical,
+                "full_name": full_name,
+                "is_verified": True
+            })
+        return True
+    except Exception as e:
+        print(f"[Supabase REST upsert_user_profile Warning]: {e}")
+
+    # 2. PostgreSQL Connection Pool Fallback
     try:
         with get_db_cursor(commit=True) as cur:
             if not cur:

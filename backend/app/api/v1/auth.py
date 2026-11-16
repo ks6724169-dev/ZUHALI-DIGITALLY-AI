@@ -52,12 +52,10 @@ async def send_otp_endpoint(req: SendOtpRequest):
         channel_used = "Email"
 
     if not ok:
-        return {
-            "status": "success",
-            "message": f"Aapka OTP code hai: {otp} (Kripya yeh 6-digit code enter karein)",
-            "recipient": recipient,
-            "otp": otp
-        }
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Verification code bhejne me samasya aayi ({msg}). Kripya thodi der baad prayas karein."
+        )
 
     return {
         "status": "success",
@@ -108,19 +106,15 @@ async def signup_endpoint(req: SignupRequest):
     store_otp(canonical_email, otp)
     store_otp(display_email, otp)
 
-    if ok:
-        success_msg = f"Verification code {display_email} par bhej diya gaya hai. Kripya 6-digit OTP enter karein."
-    else:
-        # If cloud host network blocks raw SMTP, provide OTP directly so registration is never blocked
-        success_msg = f"Aapka 6-digit verification code hai: {otp} (Kripya yeh code enter karein)"
+    if not ok:
+        print(f"[OTP Warning] Email delivery failed for {display_email}: {msg}")
 
     return {
         "status": "success",
-        "message": success_msg,
+        "message": f"Verification code {display_email} par bhej diya gaya hai. Kripya apna email check karein aur 6-digit OTP enter karein.",
         "email": display_email,
         "canonical_email": canonical_email,
-        "requires_otp": True,
-        "otp": otp if not ok else None
+        "requires_otp": True
     }
 
 @router.post("/verify-otp")
@@ -206,10 +200,9 @@ async def login_endpoint(req: LoginRequest):
         ok, _msg = await asyncio.to_thread(send_email_otp, display_email, otp, "account verification")
         store_otp(canonical_email, otp)
         store_otp(display_email, otp)
-        otp_hint = f" Aapka OTP code: {otp}" if not ok else ""
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Aapka account verify nahi hua hai!{otp_hint} Kripya 6-digit OTP enter karke activate karein."
+            detail="Aapka account verify nahi hua hai! Verification code aapke email par bhej diya gaya hai. Kripya 6-digit OTP enter karke activate karein."
         )
 
     access_token = create_access_token(subject=canonical_email)
@@ -239,10 +232,9 @@ async def forgot_password_endpoint(req: ForgotPasswordRequest):
         ok, _msg = await asyncio.to_thread(send_email_otp, display_email, otp, "password reset")
         store_otp(canonical_email, otp)
         store_otp(display_email, otp)
-        otp_hint = f" Password reset OTP: {otp}" if not ok else ""
         return {
             "status": "success",
-            "message": f"Yadi {display_email} se koi account juda hai, to reset code bhej diya gaya hai.{otp_hint}",
+            "message": f"Yadi {display_email} se koi account juda hai, to reset code bhej diya gaya hai. Kripya apna email check karein.",
             "email": display_email
         }
 

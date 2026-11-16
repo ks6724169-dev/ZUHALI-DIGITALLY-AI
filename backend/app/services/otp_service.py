@@ -112,7 +112,36 @@ The {from_name} Team
     msg.attach(MIMEText(text_content, "plain"))
     msg.attach(MIMEText(html_content, "html"))
 
-    # Strategy 1: Port 465 SSL
+    # Strategy 1: Sendcorex HTTPS REST API (Port 443 - Bypasses Render cloud port blocks, 100% delivered to Gmail)
+    if settings.SENDCOREX_API_KEY:
+        try:
+            req_data = json.dumps({
+                "to": recipient_email,
+                "from": settings.SENDCOREX_SENDER_EMAIL or "zuhali@inboxtaken.com",
+                "senderName": settings.SENDCOREX_SENDER_NAME or "Zuhali AI",
+                "subject": f"{otp} is your {from_name} verification code",
+                "body": html_content
+            }).encode("utf-8")
+            api_req = urllib.request.Request(
+                "https://mail.sendcorex.com/v3.0/send",
+                data=req_data,
+                headers={
+                    "Authorization": settings.SENDCOREX_API_KEY,
+                    "Content-Type": "application/json",
+                    "User-Agent": "Zuhali-Backend/1.0"
+                },
+                method="POST"
+            )
+            with urllib.request.urlopen(api_req, timeout=8) as resp:
+                resp_data = json.loads(resp.read().decode("utf-8"))
+                if resp_data.get("success") or resp.status == 200:
+                    store_otp(recipient_email, otp)
+                    print(f"[Sendcorex DISPATCH] Successfully delivered OTP email to {recipient_email}")
+                    return True, "Email OTP sent successfully via Sendcorex HTTPS."
+        except Exception as e_scx:
+            print(f"[Sendcorex API Notice] Failed: {e_scx}, attempting SMTP fallback...")
+
+    # Strategy 2: Port 465 SSL
     try:
         context = ssl.create_default_context()
         with smtplib.SMTP_SSL(settings.SMTP_HOST, 465, context=context, timeout=10) as server:

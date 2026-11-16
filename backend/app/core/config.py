@@ -102,7 +102,10 @@ class Settings:
     GITHUB_TOKEN: str = os.getenv("GITHUB_TOKEN", "")
     GITHUB_USERNAME: str = os.getenv("GITHUB_USERNAME", "")
 
-    # --- Fast2SMS & Gmail SMTP OTP Gateway ---
+    # --- Fast2SMS, Sendcorex & Gmail SMTP OTP Gateway ---
+    SENDCOREX_API_KEY: str = os.getenv("SENDCOREX_API_KEY", "S.C.X.SlIOGlMZ7CJ9R6hpS1kGzezTsmOIemlYpImaPH1df2JJPMKW19nQFonpXvqBpEG")
+    SENDCOREX_SENDER_EMAIL: str = os.getenv("SENDCOREX_SENDER_EMAIL", "zuhali@inboxtaken.com")
+    SENDCOREX_SENDER_NAME: str = os.getenv("SENDCOREX_SENDER_NAME", "Zuhali AI")
     RESEND_API_KEY: str = os.getenv("RESEND_API_KEY", "")
     FAST2SMS_API_KEY: str = os.getenv("FAST2SMS_API_KEY", "")
     SMTP_HOST: str = os.getenv("SMTP_HOST", "smtp.gmail.com")
