@@ -14,11 +14,11 @@ app = FastAPI(
 # Robust CORS Middleware supporting local dev & production
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.BACKEND_CORS_ORIGINS,
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:[0-9]+)?|https://([a-z0-9-]+\.)+run\.app",
+    allow_origins=["*"] if not settings.BACKEND_CORS_ORIGINS else settings.BACKEND_CORS_ORIGINS,
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:[0-9]+)?|https://.*\.vercel\.app|https://([a-z0-9-]+\.)+run\.app|https://.*\.firebaseapp\.com|https://.*\.web\.app",
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Guest-Session-ID", "X-User-Key", "Accept"],
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # Rate Limiting State (Sliding Window in-memory)

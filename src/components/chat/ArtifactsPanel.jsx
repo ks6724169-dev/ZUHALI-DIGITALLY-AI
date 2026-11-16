@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { API_BASE } from '../../services/api';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -890,7 +891,7 @@ export default function ArtifactsPanel({
 
       setTermSyncing(true);
       try {
-        const res = await fetch('/api/v1/terminal/sync', {
+        const res = await fetch(`${API_BASE}/terminal/sync`, {
           method: 'POST',
           headers: getTerminalRequestHeaders(),
           body: JSON.stringify({
@@ -973,7 +974,7 @@ export default function ArtifactsPanel({
       termRunningRef.current = true;
 
       try {
-        const res = await fetch('/api/v1/terminal/exec', {
+        const res = await fetch(`${API_BASE}/terminal/exec`, {
           method: 'POST',
           headers: getTerminalRequestHeaders(),
           body: JSON.stringify({

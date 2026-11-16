@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { API_BASE } from '../../services/api';
 import katex from 'katex';
 import { marked } from 'marked';
 import Prism from 'prismjs';
@@ -1571,7 +1572,7 @@ function AITerminalCard({
             })
         : [];
 
-      const res = await fetch('/api/v1/terminal/exec', {
+      const res = await fetch(`${API_BASE}/terminal/exec`, {
         method: 'POST',
         headers: getGuestTermHeaders(),
         body: JSON.stringify({

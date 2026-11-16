@@ -8,6 +8,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { API_BASE } from '../../services/api';
 import {
   getLibraryFiles, saveLibraryFiles,
   getLibraryProjects, saveLibraryProjects,
@@ -185,7 +186,7 @@ export default function LibraryScreen({ onClose, initialView = 'main' }) {
       try {
         const token = localStorage.getItem('zuhali_token');
         await fetch(
-          `/api/v1/chat/project?project_name=${encodeURIComponent(target.folderName)}${user?.email ? `&user_email=${encodeURIComponent(user.email)}` : ''}`,
+          `${API_BASE}/chat/project?project_name=${encodeURIComponent(target.folderName)}${user?.email ? `&user_email=${encodeURIComponent(user.email)}` : ''}`,
           {
             method: 'DELETE',
             headers: token ? { Authorization: `Bearer ${token}` } : {}
@@ -264,7 +265,7 @@ export default function LibraryScreen({ onClose, initialView = 'main' }) {
       try {
         const token = localStorage.getItem('zuhali_token');
         await fetch(
-          `/api/v1/chat/project/rename`,
+          `${API_BASE}/chat/project/rename`,
           {
             method: 'PATCH',
             headers: {

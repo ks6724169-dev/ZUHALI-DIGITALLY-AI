@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useRef } from 'r
 import { useAuth } from './AuthContext';
 import { notifyAICompletion } from '../services/notificationService';
 import { toSpokenText, splitSpeechChunks, detectSpeechLang } from '../utils/speechText';
+import { API_BASE } from '../services/api';
 
 const getFirebaseDb = () => import('../services/firebaseDb');
 
@@ -96,7 +97,7 @@ export function ChatProvider({ children }) {
 
       // Automatic Disaster Recovery Failover: If local cache is empty, query backup cascade
       if (loadedConvs.length === 0) {
-        fetch('/api/v1/chat/backup/restore', {
+        fetch(`${API_BASE}/chat/backup/restore`, {
           headers: {
             'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`,
             'X-User-Key': userKey
@@ -129,7 +130,7 @@ export function ChatProvider({ children }) {
           console.log(`[Auto-Retry]: Replaying ${queue.length} offline backup payloads...`);
           localStorage.removeItem('zuhali_offline_sync_queue');
           queue.forEach((item) => {
-            fetch('/api/v1/chat/backup/sync', {
+            fetch(`${API_BASE}/chat/backup/sync`, {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -194,7 +195,7 @@ export function ChatProvider({ children }) {
           }))
         };
 
-        fetch('/api/v1/chat/backup/sync', {
+        fetch(`${API_BASE}/chat/backup/sync`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -252,7 +253,7 @@ export function ChatProvider({ children }) {
             text: m.text || ''
           }));
           const msgPayload = { messages: recentMsgs };
-          fetch('/api/v1/chat/backup/sync', {
+          fetch(`${API_BASE}/chat/backup/sync`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -388,7 +389,7 @@ export function ChatProvider({ children }) {
     // 4. Delete from Supabase, Turso, and TiDB Cloud in parallel via FastAPI
     const token = localStorage.getItem('zuhali_token');
     const guestId = localStorage.getItem('zuhali_guest_session_id') || 'guest_' + userKey;
-    fetch(`/api/v1/chat/backup/conversation/${encodeURIComponent(convId)}`, {
+    fetch(`${API_BASE}/chat/backup/conversation/${encodeURIComponent(convId)}`, {
       method: 'DELETE',
       headers: {
         ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
@@ -486,7 +487,7 @@ export function ChatProvider({ children }) {
 
     try {
       const token = localStorage.getItem('zuhali_token');
-      const response = await fetch('/api/v1/chat/stream', {
+      const response = await fetch(`${API_BASE}/chat/stream`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -637,7 +638,7 @@ export function ChatProvider({ children }) {
 
     try {
       const token = localStorage.getItem('zuhali_token');
-      const response = await fetch('/api/v1/chat/stream', {
+      const response = await fetch(`${API_BASE}/chat/stream`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -730,7 +731,7 @@ export function ChatProvider({ children }) {
 
     try {
       const token = localStorage.getItem('zuhali_token');
-      await fetch('/api/v1/chat/feedback', {
+      await fetch(`${API_BASE}/chat/feedback`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

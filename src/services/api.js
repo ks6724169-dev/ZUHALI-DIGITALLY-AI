@@ -1,5 +1,9 @@
 // Zuhali API Client for Backend Communication
-const API_BASE = '/api/v1';
+export const API_HOST = (typeof window !== 'undefined' && (window.location.hostname.includes('vercel.app') || window.location.hostname.includes('web.app')))
+  ? 'https://zuhali-backend.onrender.com'
+  : (import.meta.env.VITE_BACKEND_URL || '');
+
+export const API_BASE = `${API_HOST}/api/v1`;
 
 export async function apiRequest(endpoint, options = {}) {
   const url = `${API_BASE}${endpoint}`;
