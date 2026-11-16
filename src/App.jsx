@@ -4,12 +4,13 @@ import { LanguageProvider } from './context/LanguageContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ChatProvider } from './context/ChatContext';
 import AuthScreen from './features/auth/AuthScreen';
+import Sidebar from './components/sidebar/Sidebar';
+import ChatWorkspace from './components/chat/ChatWorkspace';
+import FeedbackModal from './components/chat/FeedbackModal';
+import RenameModal from './components/chat/RenameModal';
+import ErrorBoundary from './components/common/ErrorBoundary';
 import './styles.css';
 
-const Sidebar = lazy(() => import('./components/sidebar/Sidebar'));
-const ChatWorkspace = lazy(() => import('./components/chat/ChatWorkspace'));
-const FeedbackModal = lazy(() => import('./components/chat/FeedbackModal'));
-const RenameModal = lazy(() => import('./components/chat/RenameModal'));
 const LibraryScreen = lazy(() => import('./features/library/LibraryScreen'));
 const ChatSearchScreen = lazy(() => import('./features/search/ChatSearchScreen'));
 
@@ -40,7 +41,33 @@ function MainAppShell() {
       {authView !== 'app' ? (
         <AuthScreen />
       ) : (
-        <Suspense fallback={null}>
+        <ErrorBoundary>
+          <Suspense fallback={
+            <div style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              height: '100dvh',
+              width: '100%',
+              background: '#ffffff',
+              color: '#0f172a',
+              fontFamily: 'system-ui, -apple-system, sans-serif'
+            }}>
+              <div style={{
+                width: '36px',
+                height: '36px',
+                border: '3px solid #e2e8f0',
+                borderTopColor: currentAccent?.value || '#16A34A',
+                borderRadius: '50%',
+                animation: 'zuhaliSpin 0.8s linear infinite'
+              }} />
+              <p style={{ marginTop: '16px', fontSize: '14px', fontWeight: 500, color: '#64748b' }}>
+                Loading Zuhali...
+              </p>
+              <style>{`@keyframes zuhaliSpin { to { transform: rotate(360deg); } }`}</style>
+            </div>
+          }>
           {activeScreen === 'settings' ? (
             <SettingsScreen
               onClose={() => setActiveScreen(null)}
@@ -93,6 +120,7 @@ function MainAppShell() {
           <FeedbackModal />
           <RenameModal />
         </Suspense>
+        </ErrorBoundary>
       )}
     </main>
   );
