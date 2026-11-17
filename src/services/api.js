@@ -4,8 +4,8 @@ export const API_HOST = (import.meta.env.VITE_BACKEND_URL !== undefined && impor
   : (typeof window !== 'undefined' && window.location.hostname.includes('vercel.app')
       ? '' // On Vercel, call its own unified Serverless FastAPI backend!
       : (typeof window !== 'undefined' && (window.location.hostname.includes('web.app') || window.location.hostname.includes('pages.dev') || window.location.hostname.includes('netlify.app') || window.location.hostname.includes('hf.space'))
-          ? 'https://zuhali-backend.onrender.com'
-          : ''));
+          ? 'https://zuhali-ai.vercel.app' // Connect directly to ultra-fast Vercel Backend!
+          : 'https://zuhali-ai.vercel.app'));
 
 export const API_BASE = `${API_HOST}/api/v1`;
 
