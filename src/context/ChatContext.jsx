@@ -67,10 +67,12 @@ export function ChatProvider({ children }) {
 
   const prevUserKeyRef = useRef(userKey);
 
-  // Synchronize chat state when user switches / logs in / logs out
+  // Synchronize chat state across multiple devices & when user switches / logs in
   useEffect(() => {
-    if (prevUserKeyRef.current !== userKey) {
-      prevUserKeyRef.current = userKey;
+    const isUserSwitch = prevUserKeyRef.current !== userKey;
+    prevUserKeyRef.current = userKey;
+
+    if (isUserSwitch) {
       const savedConvs = localStorage.getItem(`zuhali_conversations_${userKey}`);
       const savedMsgs = localStorage.getItem(`zuhali_messages_map_${userKey}`);
       const savedProjs = localStorage.getItem(`zuhali_conv_projects_${userKey}`);
@@ -94,30 +96,64 @@ export function ChatProvider({ children }) {
       setMessagesMap(loadedMsgs);
       setConvProjectsMap(loadedProjs);
       setActiveConvId(savedActive || (loadedConvs.length > 0 ? loadedConvs[0].id : 'conv_' + Date.now()));
+    }
 
-      // Automatic Disaster Recovery Failover: If local cache is empty, query backup cascade
-      if (loadedConvs.length === 0) {
-        fetch(`${API_BASE}/chat/backup/restore`, {
-          headers: {
-            'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`,
-            'X-User-Key': userKey
+    // Cross-Device Real-Time Cloud Sync:
+    // Always merge latest chats from TiDB / Supabase / Turso cloud for authenticated users!
+    if (userKey && userKey !== 'guest') {
+      fetch(`${API_BASE}/chat/backup/restore`, {
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`,
+          'X-User-Key': userKey
+        }
+      })
+        .then((r) => r.json())
+        .then((res) => {
+          if (res?.conversations && res.conversations.length > 0) {
+            console.log(`[Cloud Cross-Device Sync]: Merging ${res.conversations.length} conversations from ${res.source}`);
+
+            // Merge cloud conversations with local conversations seamlessly
+            setConversations((localConvs) => {
+              const merged = [...(res.conversations || [])];
+              (localConvs || []).forEach((c) => {
+                if (!merged.some((cloudC) => cloudC.id === c.id)) {
+                  merged.push(c);
+                }
+              });
+              safeSetItem(`zuhali_conversations_${userKey}`, JSON.stringify(merged));
+              return merged;
+            });
+
+            // Merge messagesMap
+            if (res.messagesMap && Object.keys(res.messagesMap).length > 0) {
+              setMessagesMap((prev) => {
+                const updated = { ...prev };
+                Object.keys(res.messagesMap).forEach((cid) => {
+                  if (!updated[cid] || updated[cid].length === 0) {
+                    updated[cid] = res.messagesMap[cid];
+                  } else {
+                    const existingIds = new Set(updated[cid].map((m) => m.id));
+                    const newFromCloud = res.messagesMap[cid].filter((m) => !existingIds.has(m.id));
+                    if (newFromCloud.length > 0) {
+                      updated[cid] = [...updated[cid], ...newFromCloud];
+                    }
+                  }
+                });
+                safeSetItem(`zuhali_messages_map_${userKey}`, JSON.stringify(updated));
+                return updated;
+              });
+            }
+
+            // Ensure active conversation points to latest conversation if needed
+            setActiveConvId((curr) => {
+              if (curr && !curr.startsWith('conv_')) return curr;
+              return res.conversations[0]?.id || curr;
+            });
           }
         })
-          .then((r) => r.json())
-          .then((res) => {
-            if (res?.conversations?.length > 0) {
-              console.log(`[Disaster Recovery]: Restored ${res.conversations.length} conversations from ${res.source}`);
-              setConversations(res.conversations);
-              if (res.messagesMap && Object.keys(res.messagesMap).length > 0) {
-                setMessagesMap((prev) => ({ ...prev, ...res.messagesMap }));
-              }
-              if (res.conversations[0]?.id) {
-                setActiveConvId(res.conversations[0].id);
-              }
-            }
-          })
-          .catch(() => {});
-      }
+        .catch((err) => {
+          console.warn('[Cross-Device Sync Notice]:', err);
+        });
     }
   }, [userKey]);
 
