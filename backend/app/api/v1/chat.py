@@ -357,6 +357,27 @@ async def restore_from_backup_cascade(
         guest_raw = str(x_guest_session_id or "guest").lower()
         user_email = guest_raw if guest_raw.startswith("guest_") else f"guest_{guest_raw}"
 
+    deleted_ids = []
+    # 0. Fetch permanent server-side deleted tombstones so all devices immediately purge deleted chats!
+    try:
+        from app.db.tidb import get_tidb_connection
+        tconn = get_tidb_connection()
+        if tconn:
+            with tconn.cursor() as cur:
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS chat_deleted_conversations (
+                        id VARCHAR(128) PRIMARY KEY,
+                        user_id VARCHAR(255),
+                        deleted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    );
+                """)
+                cur.execute("SELECT id FROM chat_deleted_conversations WHERE user_id = %s LIMIT 500;", (user_email,))
+                drows = cur.fetchall()
+                deleted_ids = [str(r[0]) for r in drows]
+            tconn.close()
+    except Exception as e:
+        print("[TiDB Deleted Convs Fetch Warning]:", e)
+
     # 1. Attempt TiDB Cloud restore
     try:
         from app.db.tidb import get_tidb_connection
@@ -370,6 +391,8 @@ async def restore_from_backup_cascade(
                     messages_map = {}
                     for row in conv_rows:
                         cid, enc_title, pinned, archived, updated_at = row
+                        if cid in deleted_ids:
+                            continue
                         title = decrypt_aes_gcm(enc_title, user_email)
                         conversations.append({
                             "id": cid,
@@ -395,7 +418,8 @@ async def restore_from_backup_cascade(
                         "status": "success",
                         "source": "tidb_cloud",
                         "conversations": conversations,
-                        "messagesMap": messages_map
+                        "messagesMap": messages_map,
+                        "deletedConvIds": deleted_ids
                     }
             conn.close()
     except Exception as e:
@@ -420,6 +444,8 @@ async def restore_from_backup_cascade(
                 messages_map = {}
                 for rrow in res_rows:
                     cid = rrow[0].get("value")
+                    if cid in deleted_ids:
+                        continue
                     enc_title = rrow[1].get("value")
                     title = decrypt_aes_gcm(enc_title, user_email)
                     conversations.append({"id": cid, "title": title})
@@ -427,7 +453,8 @@ async def restore_from_backup_cascade(
                     "status": "success",
                     "source": "turso_edge",
                     "conversations": conversations,
-                    "messagesMap": messages_map
+                    "messagesMap": messages_map,
+                    "deletedConvIds": deleted_ids
                 }
     except Exception as e:
         print("[Turso Restore Fallback Error]:", e)
@@ -443,14 +470,15 @@ async def restore_from_backup_cascade(
                     conversations = [
                         {"id": r[0], "title": decrypt_aes_gcm(r[1], user_email), "isPinned": bool(r[2]), "isArchived": bool(r[3])}
                         for r in conv_rows
+                        if r[0] not in deleted_ids
                     ]
                     conn.close()
-                    return {"status": "success", "source": "supabase_postgresql", "conversations": conversations, "messagesMap": {}}
+                    return {"status": "success", "source": "supabase_postgresql", "conversations": conversations, "messagesMap": {}, "deletedConvIds": deleted_ids}
             conn.close()
     except Exception as e:
         print("[Supabase Restore Fallback Error]:", e)
 
-    return {"status": "empty", "source": "none", "conversations": [], "messagesMap": {}}
+    return {"status": "empty", "source": "none", "conversations": [], "messagesMap": {}, "deletedConvIds": deleted_ids}
 
 @router.delete("/backup/conversation/{conv_id}")
 async def delete_conversation_across_all_databases(
@@ -462,11 +490,37 @@ async def delete_conversation_across_all_databases(
     """
     Quad-Cloud Atomic Deletion:
     Permanently and completely deletes conversation and all its messages across
-    Supabase, Turso, and TiDB so no ghost or zombie data can ever reappear.
+    Supabase, Turso, and TiDB, and records persistent tombstones across all clouds
+    so that other devices/tabs immediately purge it on sync.
     """
     clean_cid = str(conv_id).strip()
     if not clean_cid:
         raise HTTPException(status_code=400, detail="Invalid conversation ID")
+
+    user_email = None
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[7:].strip()
+        claims = decode_access_token(token)
+        if claims and claims.get("sub"):
+            sub = claims["sub"]
+            if isinstance(sub, str) and sub.startswith("{") and "sub" in sub:
+                import ast
+                try:
+                    parsed = ast.literal_eval(sub)
+                    user_email = str(parsed.get("sub", "")).lower()
+                except Exception:
+                    user_email = sub.lower()
+            else:
+                user_email = str(sub).lower()
+
+    if not user_email and x_user_key and x_user_key != "guest":
+        clean_key = x_user_key.replace("_gmail_com", "@gmail.com")
+        if "@" in clean_key:
+            user_email = clean_key.lower()
+
+    if not user_email:
+        guest_raw = str(x_guest_session_id or "guest").lower()
+        user_email = guest_raw if guest_raw.startswith("guest_") else f"guest_{guest_raw}"
 
     deletion_report = {"supabase": False, "turso": False, "tidb": False}
 
@@ -477,6 +531,14 @@ async def delete_conversation_across_all_databases(
             with conn.cursor() as cur:
                 cur.execute("DELETE FROM public.chat_messages_backup WHERE conversation_id = %s;", (clean_cid,))
                 cur.execute("DELETE FROM public.chat_conversations WHERE id = %s;", (clean_cid,))
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS public.chat_deleted_conversations (
+                        id VARCHAR(128) PRIMARY KEY,
+                        user_id VARCHAR(255),
+                        deleted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    );
+                """)
+                cur.execute("INSERT INTO public.chat_deleted_conversations (id, user_id) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING;", (clean_cid, user_email))
                 conn.commit()
             conn.close()
             deletion_report["supabase"] = True
@@ -488,7 +550,9 @@ async def delete_conversation_across_all_databases(
         from app.db.turso import execute_turso_stmts
         execute_turso_stmts([
             {"sql": "DELETE FROM chat_messages_backup WHERE conversation_id = ?;", "args": [clean_cid]},
-            {"sql": "DELETE FROM chat_conversations WHERE id = ?;", "args": [clean_cid]}
+            {"sql": "DELETE FROM chat_conversations WHERE id = ?;", "args": [clean_cid]},
+            {"sql": "CREATE TABLE IF NOT EXISTS chat_deleted_conversations (id TEXT PRIMARY KEY, user_id TEXT, deleted_at DATETIME DEFAULT CURRENT_TIMESTAMP);", "args": []},
+            {"sql": "INSERT OR IGNORE INTO chat_deleted_conversations (id, user_id) VALUES (?, ?);", "args": [clean_cid, user_email]}
         ])
         deletion_report["turso"] = True
     except Exception as e:
@@ -502,6 +566,14 @@ async def delete_conversation_across_all_databases(
             with tconn.cursor() as cur:
                 cur.execute("DELETE FROM chat_messages_backup WHERE conversation_id = %s;", (clean_cid,))
                 cur.execute("DELETE FROM chat_conversations WHERE id = %s;", (clean_cid,))
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS chat_deleted_conversations (
+                        id VARCHAR(128) PRIMARY KEY,
+                        user_id VARCHAR(255),
+                        deleted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    );
+                """)
+                cur.execute("INSERT IGNORE INTO chat_deleted_conversations (id, user_id) VALUES (%s, %s);", (clean_cid, user_email))
                 tconn.commit()
             tconn.close()
             deletion_report["tidb"] = True

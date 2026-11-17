@@ -221,18 +221,28 @@ export function ChatProvider({ children }) {
       })
         .then((r) => r.json())
         .then((res) => {
+          // 1. Sync server-side deleted tombstones to this device immediately!
+          if (res?.deletedConvIds && Array.isArray(res.deletedConvIds)) {
+            res.deletedConvIds.forEach((id) => recordDeletedConvId(id));
+          }
+          const deletedIds = getDeletedConvIds();
+
           if (res?.conversations && res.conversations.length > 0) {
-            const deletedIds = getDeletedConvIds();
             const cleanCloudConvs = (res.conversations || []).filter((c) => c && !deletedIds.has(c.id));
 
             console.log(`[Cloud Cross-Device Sync]: Merging ${cleanCloudConvs.length} conversations from ${res.source}`);
 
-            // Merge cloud conversations with local conversations seamlessly
+            // 2. Reconcile conversations: Drop any local conversation that was deleted or not in cloud!
             setConversations((localConvs) => {
               const cleanLocal = (localConvs || []).filter((c) => c && !deletedIds.has(c.id));
+              const cloudIds = new Set(cleanCloudConvs.map((c) => c.id));
               const merged = [...cleanCloudConvs];
+              
               cleanLocal.forEach((c) => {
-                if (!merged.some((cloudC) => cloudC.id === c.id)) {
+                if (cloudIds.has(c.id) || deletedIds.has(c.id)) return;
+                // Only keep brand new offline draft created locally within last 3 minutes
+                const isRecentDraft = c.id && c.id.startsWith('conv_') && (Date.now() - parseInt(c.id.replace('conv_', ''), 10)) < 180000;
+                if (isRecentDraft) {
                   merged.push(c);
                 }
               });
@@ -240,18 +250,23 @@ export function ChatProvider({ children }) {
               return merged;
             });
 
-            // Merge messagesMap (never resurrect messages for deleted conversations, never duplicate)
+            // 3. Purge messagesMap for any deleted conversation IDs
             if (res.messagesMap && Object.keys(res.messagesMap).length > 0) {
               setMessagesMap((prev) => {
                 const updated = { ...prev };
+                deletedIds.forEach((delId) => {
+                  delete updated[delId];
+                });
                 Object.keys(res.messagesMap).forEach((cid) => {
-                  if (deletedIds.has(cid)) return;
+                  if (deletedIds.has(cid)) {
+                    delete updated[cid];
+                    return;
+                  }
                   const localList = updated[cid] || [];
                   const cloudList = res.messagesMap[cid] || [];
                   if (localList.length === 0) {
                     updated[cid] = deduplicateMessages(cloudList);
                   } else {
-                    // Merge local and cloud without ANY duplicates!
                     updated[cid] = deduplicateMessages([...localList, ...cloudList]);
                   }
                 });
@@ -264,6 +279,19 @@ export function ChatProvider({ children }) {
             setActiveConvId((curr) => {
               if (curr && !deletedIds.has(curr) && !curr.startsWith('conv_')) return curr;
               return cleanCloudConvs[0]?.id || curr;
+            });
+          } else if (res?.deletedConvIds && res.deletedConvIds.length > 0) {
+            // Even if cloud list is empty, purge deleted IDs from local state & storage
+            setConversations((localConvs) => {
+              const remaining = (localConvs || []).filter((c) => c && !deletedIds.has(c.id));
+              safeSetItem(`zuhali_conversations_${userKey}`, JSON.stringify(remaining));
+              return remaining;
+            });
+            setMessagesMap((prev) => {
+              const updated = { ...prev };
+              deletedIds.forEach((delId) => delete updated[delId]);
+              safeSetItem(`zuhali_messages_map_${userKey}`, JSON.stringify(updated));
+              return updated;
             });
           }
         })
