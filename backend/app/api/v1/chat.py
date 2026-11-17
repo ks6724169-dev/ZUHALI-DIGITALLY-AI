@@ -456,6 +456,7 @@ async def restore_from_backup_cascade(
 async def delete_conversation_across_all_databases(
     conv_id: str,
     authorization: Optional[str] = Header(None),
+    x_user_key: Optional[str] = Header(None, alias="X-User-Key"),
     x_guest_session_id: Optional[str] = Header(None, alias="X-Guest-Session-ID")
 ):
     """
@@ -463,28 +464,19 @@ async def delete_conversation_across_all_databases(
     Permanently and completely deletes conversation and all its messages across
     Supabase, Turso, and TiDB so no ghost or zombie data can ever reappear.
     """
-    user_email = None
-    if authorization and authorization.startswith("Bearer "):
-        token = authorization[7:].strip()
-        claims = decode_access_token(token)
-        if claims and claims.get("sub"):
-            user_email = str(claims["sub"]).lower()
-    if not user_email:
-        user_email = str(x_guest_session_id or "guest_default").lower()
-
     clean_cid = str(conv_id).strip()
     if not clean_cid:
         raise HTTPException(status_code=400, detail="Invalid conversation ID")
 
     deletion_report = {"supabase": False, "turso": False, "tidb": False}
 
-    # 1. Delete from Supabase PostgreSQL
+    # 1. Delete from Supabase PostgreSQL (by unique conversation ID)
     try:
         conn = get_db_connection()
         if conn:
             with conn.cursor() as cur:
                 cur.execute("DELETE FROM public.chat_messages_backup WHERE conversation_id = %s;", (clean_cid,))
-                cur.execute("DELETE FROM public.chat_conversations WHERE id = %s AND user_email = %s;", (clean_cid, user_email))
+                cur.execute("DELETE FROM public.chat_conversations WHERE id = %s;", (clean_cid,))
                 conn.commit()
             conn.close()
             deletion_report["supabase"] = True
@@ -502,14 +494,14 @@ async def delete_conversation_across_all_databases(
     except Exception as e:
         print("[Turso Delete Error]:", e)
 
-    # 3. Delete from TiDB Cloud Serverless
+    # 3. Delete from TiDB Cloud Serverless (by unique conversation ID)
     try:
         from app.db.tidb import get_tidb_connection
         tconn = get_tidb_connection()
         if tconn:
             with tconn.cursor() as cur:
                 cur.execute("DELETE FROM chat_messages_backup WHERE conversation_id = %s;", (clean_cid,))
-                cur.execute("DELETE FROM chat_conversations WHERE id = %s AND user_id = %s;", (clean_cid, user_email))
+                cur.execute("DELETE FROM chat_conversations WHERE id = %s;", (clean_cid,))
                 tconn.commit()
             tconn.close()
             deletion_report["tidb"] = True

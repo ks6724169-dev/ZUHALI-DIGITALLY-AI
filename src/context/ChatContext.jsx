@@ -22,6 +22,28 @@ export function ChatProvider({ children }) {
   const { user } = useAuth();
   const userKey = user?.email ? user.email.toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guest';
 
+  // Helper to retrieve permanent tombstone of deleted conversations
+  const getDeletedConvIds = () => {
+    try {
+      const raw = localStorage.getItem(`zuhali_deleted_convs_${userKey}`);
+      return new Set(raw ? JSON.parse(raw) : []);
+    } catch {
+      return new Set();
+    }
+  };
+
+  const recordDeletedConvId = (convId) => {
+    if (!convId) return;
+    try {
+      const raw = localStorage.getItem(`zuhali_deleted_convs_${userKey}`);
+      const list = raw ? JSON.parse(raw) : [];
+      if (!list.includes(convId)) {
+        list.push(convId);
+        localStorage.setItem(`zuhali_deleted_convs_${userKey}`, JSON.stringify(list.slice(-500)));
+      }
+    } catch (e) {}
+  };
+
   // Conversations for the currently logged-in user (NO DUMMY DEMO CHATS!)
   const [conversations, setConversations] = useState(() => {
     // Clean up old legacy demo storage keys
@@ -30,9 +52,15 @@ export function ChatProvider({ children }) {
       localStorage.removeItem('zuhali_messages_map');
     } catch (e) {}
 
+    const deletedIds = getDeletedConvIds();
     const saved = localStorage.getItem(`zuhali_conversations_${userKey}`);
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) {}
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((c) => c && !deletedIds.has(c.id));
+        }
+      } catch (e) {}
     }
     return [];
   });
@@ -73,6 +101,7 @@ export function ChatProvider({ children }) {
     prevUserKeyRef.current = userKey;
 
     if (isUserSwitch) {
+      const deletedIds = getDeletedConvIds();
       const savedConvs = localStorage.getItem(`zuhali_conversations_${userKey}`);
       const savedMsgs = localStorage.getItem(`zuhali_messages_map_${userKey}`);
       const savedProjs = localStorage.getItem(`zuhali_conv_projects_${userKey}`);
@@ -83,10 +112,17 @@ export function ChatProvider({ children }) {
       let loadedProjs = {};
 
       if (savedConvs) {
-        try { loadedConvs = JSON.parse(savedConvs) || []; } catch (e) {}
+        try {
+          const parsed = JSON.parse(savedConvs) || [];
+          loadedConvs = Array.isArray(parsed) ? parsed.filter((c) => c && !deletedIds.has(c.id)) : [];
+        } catch (e) {}
       }
       if (savedMsgs) {
-        try { loadedMsgs = JSON.parse(savedMsgs) || {}; } catch (e) {}
+        try {
+          const parsed = JSON.parse(savedMsgs) || {};
+          deletedIds.forEach((id) => delete parsed[id]);
+          loadedMsgs = parsed;
+        } catch (e) {}
       }
       if (savedProjs) {
         try { loadedProjs = JSON.parse(savedProjs) || {}; } catch (e) {}
@@ -95,7 +131,10 @@ export function ChatProvider({ children }) {
       setConversations(loadedConvs);
       setMessagesMap(loadedMsgs);
       setConvProjectsMap(loadedProjs);
-      setActiveConvId(savedActive || (loadedConvs.length > 0 ? loadedConvs[0].id : 'conv_' + Date.now()));
+      const safeActive = (savedActive && !deletedIds.has(savedActive)) 
+        ? savedActive 
+        : (loadedConvs.length > 0 ? loadedConvs[0].id : 'conv_' + Date.now());
+      setActiveConvId(safeActive);
     }
 
     // Cross-Device Real-Time Cloud Sync:
@@ -110,12 +149,16 @@ export function ChatProvider({ children }) {
         .then((r) => r.json())
         .then((res) => {
           if (res?.conversations && res.conversations.length > 0) {
-            console.log(`[Cloud Cross-Device Sync]: Merging ${res.conversations.length} conversations from ${res.source}`);
+            const deletedIds = getDeletedConvIds();
+            const cleanCloudConvs = (res.conversations || []).filter((c) => c && !deletedIds.has(c.id));
+
+            console.log(`[Cloud Cross-Device Sync]: Merging ${cleanCloudConvs.length} conversations from ${res.source}`);
 
             // Merge cloud conversations with local conversations seamlessly
             setConversations((localConvs) => {
-              const merged = [...(res.conversations || [])];
-              (localConvs || []).forEach((c) => {
+              const cleanLocal = (localConvs || []).filter((c) => c && !deletedIds.has(c.id));
+              const merged = [...cleanCloudConvs];
+              cleanLocal.forEach((c) => {
                 if (!merged.some((cloudC) => cloudC.id === c.id)) {
                   merged.push(c);
                 }
@@ -124,11 +167,12 @@ export function ChatProvider({ children }) {
               return merged;
             });
 
-            // Merge messagesMap
+            // Merge messagesMap (never resurrect messages for deleted conversations)
             if (res.messagesMap && Object.keys(res.messagesMap).length > 0) {
               setMessagesMap((prev) => {
                 const updated = { ...prev };
                 Object.keys(res.messagesMap).forEach((cid) => {
+                  if (deletedIds.has(cid)) return;
                   if (!updated[cid] || updated[cid].length === 0) {
                     updated[cid] = res.messagesMap[cid];
                   } else {
@@ -144,10 +188,10 @@ export function ChatProvider({ children }) {
               });
             }
 
-            // Ensure active conversation points to latest conversation if needed
+            // Ensure active conversation points to latest valid conversation if needed
             setActiveConvId((curr) => {
-              if (curr && !curr.startsWith('conv_')) return curr;
-              return res.conversations[0]?.id || curr;
+              if (curr && !deletedIds.has(curr) && !curr.startsWith('conv_')) return curr;
+              return cleanCloudConvs[0]?.id || curr;
             });
           }
         })
@@ -386,28 +430,51 @@ export function ChatProvider({ children }) {
 
   // Delete chat across all 4 databases (Firestore, Supabase, Turso, TiDB) and local state
   const deleteChat = (convId) => {
-    // 1. Immediately update UI state
-    setConversations((prev) => prev.filter((c) => c.id !== convId));
+    if (!convId) return;
+
+    // 1. Permanently record tombstone so no cloud restore or reload can ever revive this chat
+    recordDeletedConvId(convId);
+
+    // 2. Synchronously update conversations state & immediately overwrite local storage
+    let nextActiveId = null;
+    setConversations((prev) => {
+      const remaining = (prev || []).filter((c) => c && c.id !== convId);
+      safeSetItem(`zuhali_conversations_${userKey}`, JSON.stringify(remaining));
+      if (remaining.length > 0) {
+        nextActiveId = remaining[0].id;
+      }
+      return remaining;
+    });
+
+    // 3. Synchronously purge messagesMap state & storage
     setMessagesMap((prev) => {
       const copy = { ...prev };
       delete copy[convId];
+      safeSetItem(`zuhali_messages_map_${userKey}`, JSON.stringify(copy));
       return copy;
     });
+
+    // 4. Synchronously purge projects mapping
     setConvProjectsMap((prev) => {
       const copy = { ...prev };
       delete copy[convId];
+      safeSetItem(`zuhali_conv_projects_${userKey}`, JSON.stringify(copy));
       return copy;
     });
+
+    // 5. Update active conversation if the deleted one was open
     if (activeConvId === convId) {
-      const remaining = conversations.filter((c) => c.id !== convId);
-      if (remaining.length > 0) {
-        setActiveConvId(remaining[0].id);
+      if (nextActiveId) {
+        setActiveConvId(nextActiveId);
+        safeSetItem(`zuhali_active_conv_${userKey}`, nextActiveId);
       } else {
-        startNewChat();
+        const freshId = 'conv_' + Date.now();
+        setActiveConvId(freshId);
+        safeSetItem(`zuhali_active_conv_${userKey}`, freshId);
       }
     }
 
-    // 2. Remove from offline sync queue if present
+    // 6. Remove from offline sync queue if present
     try {
       const rawQueue = localStorage.getItem('zuhali_offline_sync_queue');
       if (rawQueue) {
@@ -417,12 +484,12 @@ export function ChatProvider({ children }) {
       }
     } catch (e) {}
 
-    // 3. Delete from Google Cloud Firestore (Primary Live DB)
+    // 7. Delete from Google Cloud Firestore (Primary Live DB)
     getFirebaseDb().then(m => m.deleteConversationFromFirestore(convId, userKey)).catch((e) => {
       console.warn('[Firestore] Delete failed:', e);
     });
 
-    // 4. Delete from Supabase, Turso, and TiDB Cloud in parallel via FastAPI
+    // 8. Delete from Supabase, Turso, and TiDB Cloud in parallel via FastAPI
     const token = localStorage.getItem('zuhali_token');
     const guestId = localStorage.getItem('zuhali_guest_session_id') || 'guest_' + userKey;
     fetch(`${API_BASE}/chat/backup/conversation/${encodeURIComponent(convId)}`, {
