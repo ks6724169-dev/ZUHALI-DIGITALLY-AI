@@ -8,7 +8,9 @@ from app.api.v1.auth import router as auth_router
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
-    description="Zuhali AI Production-Grade Backend Engine"
+    description="Zuhali AI Production-Grade Backend Engine",
+    docs_url="/api/docs",
+    openapi_url="/api/openapi.json"
 )
 
 # Robust CORS Middleware supporting local dev & production
@@ -80,6 +82,7 @@ app.include_router(chat_router, prefix=settings.API_V1_STR)
 app.include_router(auth_router, prefix=settings.API_V1_STR)
 
 @app.get("/health")
+@app.get("/api/health")
 async def health_check():
     return {
         "status": "healthy",
@@ -88,9 +91,10 @@ async def health_check():
     }
 
 @app.get("/")
+@app.get("/api")
 async def root():
     return {
-        "message": "Welcome to Zuhali AI API Gateway. Use /docs for interactive Swagger API testing."
+        "message": "Welcome to Zuhali AI API Gateway. Use /api/docs for interactive Swagger API testing."
     }
 
 @app.on_event("startup")
