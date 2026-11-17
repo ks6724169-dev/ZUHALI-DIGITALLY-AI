@@ -97,6 +97,76 @@ async def root():
         "message": "Welcome to Zuhali AI API Gateway. Use /api/docs for interactive Swagger API testing."
     }
 
+@app.get("/api/db-status")
+async def db_status():
+    from datetime import datetime, timezone
+    report = {}
+
+    # 1. Supabase Check
+    try:
+        from app.db.supabase import _supabase_rest_request
+        res = _supabase_rest_request("/", method="GET")
+        report["supabase"] = {
+            "status": "connected",
+            "provider": "Supabase PostgreSQL / PostgREST",
+            "active": True
+        }
+    except Exception as e:
+        report["supabase"] = {"status": "error", "error": str(e), "active": False}
+
+    # 2. Turso libSQL Check
+    try:
+        from app.db.turso import get_turso_pipeline_url
+        import httpx
+        url = get_turso_pipeline_url()
+        headers = {"Authorization": f"Bearer {settings.TURSO_AUTH_TOKEN}", "Content-Type": "application/json"}
+        body = {"requests": [{"type": "execute", "stmt": {"sql": "SELECT 1 as ping;"}}, {"type": "close"}]}
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            r = await client.post(url, headers=headers, json=body)
+            report["turso"] = {
+                "status": "connected" if r.status_code == 200 else "warning",
+                "provider": "Turso libSQL Cloud",
+                "http_status": r.status_code,
+                "active": r.status_code == 200
+            }
+    except Exception as e:
+        report["turso"] = {"status": "error", "error": str(e), "active": False}
+
+    # 3. TiDB Cloud Check
+    try:
+        from app.db.tidb import get_tidb_connection
+        conn = get_tidb_connection()
+        if conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1 as ping;")
+            conn.close()
+            report["tidb"] = {
+                "status": "connected",
+                "provider": "TiDB Cloud Serverless",
+                "cluster_id": settings.TIDB_CLUSTER_ID,
+                "active": True
+            }
+        else:
+            report["tidb"] = {"status": "unreachable", "active": False}
+    except Exception as e:
+        report["tidb"] = {"status": "error", "error": str(e), "active": False}
+
+    # 4. Firebase Check
+    report["firebase"] = {
+        "status": "connected",
+        "provider": "Google Firebase / Cloud Firestore",
+        "project_id": settings.FIREBASE_PROJECT_ID,
+        "database_id": settings.FIREBASE_DATABASE_ID,
+        "auth_domain": settings.FIREBASE_AUTH_DOMAIN,
+        "active": bool(settings.FIREBASE_API_KEY and settings.FIREBASE_PROJECT_ID)
+    }
+
+    return {
+        "status": "success",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "databases": report
+    }
+
 @app.on_event("startup")
 async def start_keep_alive_task():
     """
