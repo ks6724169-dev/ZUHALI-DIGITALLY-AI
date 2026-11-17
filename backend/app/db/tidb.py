@@ -60,13 +60,19 @@ def sync_messages_to_tidb(conv_id: str, messages: List[Dict[str, Any]], user_ema
     try:
         with conn.cursor() as cur:
             sql = """
-            INSERT IGNORE INTO chat_messages_backup (id, conversation_id, user_email, sender, text, created_at)
-            VALUES (%s, %s, %s, %s, %s, NOW());
+            INSERT INTO chat_messages_backup (id, conversation_id, user_email, sender, text, created_at)
+            VALUES (%s, %s, %s, %s, %s, NOW())
+            ON DUPLICATE KEY UPDATE
+                sender = VALUES(sender),
+                text = VALUES(text),
+                created_at = NOW();
             """
             for m in messages:
                 mid = m.get("id") or f"tidb_{conv_id}_{synced}"
                 sender = m.get("sender") or m.get("role") or "user"
                 text = m.get("text") or m.get("content") or ""
+                if not text or not str(text).strip():
+                    continue # Do not sync empty placeholder messages!
                 cur.execute(sql, (mid, conv_id, user_email, sender, text))
                 synced += 1
             conn.commit()

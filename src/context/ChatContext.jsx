@@ -369,27 +369,31 @@ export function ChatProvider({ children }) {
         });
         safeSetItem(`zuhali_messages_map_${userKey}`, JSON.stringify(lightweightMap));
         if (activeConvId && Array.isArray(messagesMap[activeConvId])) {
-          // 1. Primary Sync: Google Cloud Firestore
-          getFirebaseDb().then(m => m.syncMessagesToFirestore(activeConvId, messagesMap[activeConvId], userKey)).catch(() => {});
+          // Filter to only messages that have actual text (prevent syncing empty streaming placeholders)
+          const validMsgs = messagesMap[activeConvId].filter((m) => m && m.text && String(m.text).trim() && !m.isStreaming);
+          if (validMsgs.length > 0) {
+            // 1. Primary Sync: Google Cloud Firestore
+            getFirebaseDb().then(m => m.syncMessagesToFirestore(activeConvId, validMsgs, userKey)).catch(() => {});
 
-          // 2. Secondary Backup: Supabase PostgreSQL / TiDB Cloud
-          const recentMsgs = messagesMap[activeConvId].slice(-25).map((m) => ({
-            id: String(m.id),
-            conversationId: activeConvId,
-            sender: m.assistant ? 'assistant' : 'user',
-            text: m.text || ''
-          }));
-          const msgPayload = { messages: recentMsgs };
-          fetch(`${API_BASE}/chat/backup/sync`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`
-            },
-            body: JSON.stringify(msgPayload)
-          }).catch(() => {
-            queueOfflineBackup(msgPayload);
-          });
+            // 2. Secondary Backup: Supabase PostgreSQL / TiDB Cloud
+            const recentMsgs = validMsgs.slice(-25).map((m) => ({
+              id: String(m.id),
+              conversationId: activeConvId,
+              sender: m.assistant ? 'assistant' : 'user',
+              text: m.text || ''
+            }));
+            const msgPayload = { messages: recentMsgs };
+            fetch(`${API_BASE}/chat/backup/sync`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`
+              },
+              body: JSON.stringify(msgPayload)
+            }).catch(() => {
+              queueOfflineBackup(msgPayload);
+            });
+          }
         }
       } catch (err) {
         console.warn('[Storage Serialization Error]:', err);

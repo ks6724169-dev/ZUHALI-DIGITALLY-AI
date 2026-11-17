@@ -212,8 +212,9 @@ export async function syncMessagesToFirestore(convId: string, messages: any[], u
 
   for (const msg of messages.slice(-20)) {
     if (!msg?.id) continue;
-    const msgId = sanitizeId(String(msg.id));
     const rawText = String(msg.text || '').slice(0, 50000);
+    if (!rawText.trim()) continue; // Never sync empty placeholder or unfinished messages to Firestore!
+    const msgId = sanitizeId(String(msg.id));
     const securedText = await encryptData(rawText, userId);
 
     try {
