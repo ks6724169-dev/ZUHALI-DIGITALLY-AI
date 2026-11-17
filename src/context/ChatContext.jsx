@@ -44,6 +44,18 @@ export function ChatProvider({ children }) {
     } catch (e) {}
   };
 
+  const removeDeletedConvId = (convId) => {
+    if (!convId) return;
+    try {
+      const raw = localStorage.getItem(`zuhali_deleted_convs_${userKey}`);
+      if (raw) {
+        const list = JSON.parse(raw);
+        const filtered = list.filter((id) => id !== convId);
+        localStorage.setItem(`zuhali_deleted_convs_${userKey}`, JSON.stringify(filtered));
+      }
+    } catch (e) {}
+  };
+
   // Helper to deduplicate messages and prevent duplicate renders on refresh
   const deduplicateMessages = (messagesList) => {
     if (!Array.isArray(messagesList)) return [];
@@ -126,12 +138,25 @@ export function ChatProvider({ children }) {
   });
 
   const [activeConvId, setActiveConvId] = useState(() => {
+    const deletedIds = getDeletedConvIds();
     const savedActive = localStorage.getItem(`zuhali_active_conv_${userKey}`);
-    if (savedActive) {
+    if (savedActive && !deletedIds.has(savedActive)) {
       return savedActive;
+    }
+    const savedConvs = localStorage.getItem(`zuhali_conversations_${userKey}`);
+    if (savedConvs) {
+      try {
+        const parsed = JSON.parse(savedConvs);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const firstValid = parsed.find((c) => c && !deletedIds.has(c.id));
+          if (firstValid) return firstValid.id;
+        }
+      } catch (e) {}
     }
     return 'conv_' + Date.now();
   });
+
+  const isExplicitNewChatRef = useRef(false);
 
   const [messagesMap, setMessagesMap] = useState(() => {
     const saved = localStorage.getItem(`zuhali_messages_map_${userKey}`);
@@ -273,10 +298,20 @@ export function ChatProvider({ children }) {
 
             // Ensure active conversation points to latest valid conversation if needed
             setActiveConvId((curr) => {
-              if (curr && !deletedIds.has(curr)) return curr;
+              if (isExplicitNewChatRef.current) return curr;
               const saved = localStorage.getItem(`zuhali_active_conv_${userKey}`);
-              if (saved && !deletedIds.has(saved)) return saved;
-              return cleanCloudConvs[0]?.id || curr || ('conv_' + Date.now());
+              if (saved && !deletedIds.has(saved)) {
+                const savedMsgs = (res.messagesMap && res.messagesMap[saved]) || messagesMap[saved];
+                if (savedMsgs && savedMsgs.length > 0) return saved;
+              }
+              if (curr && !deletedIds.has(curr)) {
+                const currMsgs = (res.messagesMap && res.messagesMap[curr]) || messagesMap[curr];
+                if (currMsgs && currMsgs.length > 0) return curr;
+              }
+              const bestWithMsgs = cleanCloudConvs.find((c) => res.messagesMap && res.messagesMap[c.id] && res.messagesMap[c.id].length > 0) || cleanCloudConvs[0];
+              const resolvedId = bestWithMsgs?.id || saved || curr || ('conv_' + Date.now());
+              safeSetItem(`zuhali_active_conv_${userKey}`, resolvedId);
+              return resolvedId;
             });
           } else if (res?.deletedConvIds && res.deletedConvIds.length > 0) {
             // Even if cloud list is empty, purge deleted IDs from local state & storage
@@ -462,6 +497,33 @@ export function ChatProvider({ children }) {
     }
   }, [activeConvId, userKey]);
 
+  // Seamless Persistence on Refresh:
+  // If activeConvId has no messages on mount/refresh, but conversations exist with messages,
+  // automatically select the most recent valid conversation!
+  useEffect(() => {
+    if (isExplicitNewChatRef.current) return;
+    if (Array.isArray(conversations) && conversations.length > 0) {
+      const activeHasMsgs = messagesMap[activeConvId] && messagesMap[activeConvId].length > 0;
+      if (!activeHasMsgs) {
+        // 1. Check if saved active ID has messages
+        const savedActive = localStorage.getItem(`zuhali_active_conv_${userKey}`);
+        if (savedActive && messagesMap[savedActive] && messagesMap[savedActive].length > 0) {
+          setActiveConvId(savedActive);
+          return;
+        }
+        // 2. Find the first conversation in list that has messages
+        const convWithMsgs = conversations.find((c) => c && messagesMap[c.id] && messagesMap[c.id].length > 0);
+        if (convWithMsgs) {
+          setActiveConvId(convWithMsgs.id);
+          safeSetItem(`zuhali_active_conv_${userKey}`, convWithMsgs.id);
+        } else if (!conversations.some((c) => c && c.id === activeConvId)) {
+          setActiveConvId(conversations[0].id);
+          safeSetItem(`zuhali_active_conv_${userKey}`, conversations[0].id);
+        }
+      }
+    }
+  }, [conversations, messagesMap, activeConvId, userKey]);
+
   const currentMessages = messagesMap[activeConvId] || [];
   const activeProjectForCurrent =
     conversations.find((c) => c.id === activeConvId)?.activeProject ||
@@ -497,15 +559,20 @@ export function ChatProvider({ children }) {
 
   // Create new chat
   const startNewChat = () => {
+    isExplicitNewChatRef.current = true;
     const newId = 'conv_' + Date.now();
     setActiveConvId(newId);
+    safeSetItem(`zuhali_active_conv_${userKey}`, newId);
     setMessagesMap((prev) => ({ ...prev, [newId]: [] }));
     return newId;
   };
 
   // Select a conversation
   const selectChat = (id) => {
+    isExplicitNewChatRef.current = false;
+    removeDeletedConvId(id);
     setActiveConvId(id);
+    safeSetItem(`zuhali_active_conv_${userKey}`, id);
     if (!messagesMap[id]) {
       setMessagesMap((prev) => ({ ...prev, [id]: [] }));
     }
@@ -570,9 +637,11 @@ export function ChatProvider({ children }) {
     // 5. Update active conversation if the deleted one was open
     if (activeConvId === convId) {
       if (nextActiveId) {
+        isExplicitNewChatRef.current = false;
         setActiveConvId(nextActiveId);
         safeSetItem(`zuhali_active_conv_${userKey}`, nextActiveId);
       } else {
+        isExplicitNewChatRef.current = true;
         const freshId = 'conv_' + Date.now();
         setActiveConvId(freshId);
         safeSetItem(`zuhali_active_conv_${userKey}`, freshId);
@@ -617,7 +686,12 @@ export function ChatProvider({ children }) {
 
     if (!text.trim() && rawAttachments.length === 0) return;
 
+    isExplicitNewChatRef.current = false;
     let targetConvId = activeConvId;
+    removeDeletedConvId(targetConvId);
+    setActiveConvId(targetConvId);
+    safeSetItem(`zuhali_active_conv_${userKey}`, targetConvId);
+
     const exists = conversations.some((c) => c.id === targetConvId);
     const firstAttName = rawAttachments[0]?.name;
     const autoTitle = text.trim() ? (text.trim().slice(0, 30) + (text.length > 30 ? '...' : '')) : (firstAttName || 'New chat');
@@ -636,7 +710,11 @@ export function ChatProvider({ children }) {
         activeProject: attachedProject,
         updatedAt: new Date().toISOString()
       };
-      setConversations((prev) => [newConv, ...prev]);
+      setConversations((prev) => {
+        const next = [newConv, ...prev.filter((c) => c && c.id !== targetConvId)];
+        safeSetItem(`zuhali_conversations_${userKey}`, JSON.stringify(next));
+        return next;
+      });
     } else if (currentConv.title === 'New chat' && text.trim()) {
       renameChat(targetConvId, autoTitle);
     }
@@ -688,10 +766,14 @@ export function ChatProvider({ children }) {
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
 
-    setMessagesMap((prev) => ({
-      ...prev,
-      [targetConvId]: [...(prev[targetConvId] || []), userMessage, initialAssistantMsg]
-    }));
+    setMessagesMap((prev) => {
+      const next = {
+        ...prev,
+        [targetConvId]: [...(prev[targetConvId] || []), userMessage, initialAssistantMsg]
+      };
+      safeSetItem(`zuhali_messages_map_${userKey}`, JSON.stringify(next));
+      return next;
+    });
 
     setIsGenerating(true);
 
@@ -802,12 +884,14 @@ export function ChatProvider({ children }) {
     } finally {
       setMessagesMap((prev) => {
         const msgs = prev[targetConvId] || [];
-        return {
+        const next = {
           ...prev,
           [targetConvId]: msgs.map((m) =>
             m.id === assistantMessageId ? { ...m, isStreaming: false } : m
           )
         };
+        safeSetItem(`zuhali_messages_map_${userKey}`, JSON.stringify(next));
+        return next;
       });
       setIsGenerating(false);
       try {

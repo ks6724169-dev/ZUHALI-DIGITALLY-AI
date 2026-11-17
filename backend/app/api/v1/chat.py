@@ -175,7 +175,7 @@ def resolve_user_identity(
     x_guest_session_id: Optional[str] = None
 ) -> str:
     user_email = None
-    if authorization and authorization.startswith("Bearer "):
+    if isinstance(authorization, str) and authorization.startswith("Bearer "):
         token = authorization[7:].strip()
         claims = decode_access_token(token)
         if claims and claims.get("sub"):
@@ -190,10 +190,12 @@ def resolve_user_identity(
             else:
                 user_email = str(sub).lower()
 
-    if not user_email and x_user_key and x_user_key != "guest":
+    if not user_email and isinstance(x_user_key, str) and x_user_key != "guest":
         clean_key = x_user_key.replace("_gmail_com", "@gmail.com")
         if "@" in clean_key:
             user_email = clean_key.lower()
+        else:
+            user_email = x_user_key.lower()
 
     if not user_email:
         guest_raw = str(x_guest_session_id or "guest").lower()
@@ -218,6 +220,55 @@ async def sync_backup_to_databases(
 
     conversations = req.get("conversations", [])
     messages = req.get("messages", [])
+
+    # If any conversation is being synced, un-tombstone it immediately across all DBs
+    active_cids = set()
+    for c in conversations:
+        cid = str(c.get("id", "")).strip()
+        if cid:
+            active_cids.add(cid)
+    for m in messages:
+        mcid = str(m.get("conversationId", "")).strip()
+        if mcid:
+            active_cids.add(mcid)
+
+    if active_cids:
+        try:
+            from app.db.tidb import get_tidb_connection
+            tconn = get_tidb_connection()
+            if tconn:
+                with tconn.cursor() as cur:
+                    for cid in active_cids:
+                        cur.execute("DELETE FROM chat_deleted_conversations WHERE id = %s AND user_id = %s;", (cid, user_email))
+                    tconn.commit()
+                tconn.close()
+        except Exception as e:
+            print("[TiDB Un-Tombstone Sync Warning]:", e)
+
+        try:
+            from app.db.turso import execute_turso_stmts
+            turso_un_tomb = [{"sql": "DELETE FROM chat_deleted_conversations WHERE id = ? AND user_id = ?;", "args": [cid, user_email]} for cid in active_cids]
+            execute_turso_stmts(turso_un_tomb)
+        except Exception as e:
+            print("[Turso Un-Tombstone Sync Warning]:", e)
+
+        try:
+            conn = get_db_connection()
+            if conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        CREATE TABLE IF NOT EXISTS public.chat_deleted_conversations (
+                            id VARCHAR(128) PRIMARY KEY,
+                            user_id VARCHAR(255),
+                            deleted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        );
+                    """)
+                    for cid in active_cids:
+                        cur.execute("DELETE FROM public.chat_deleted_conversations WHERE id = %s AND user_id = %s;", (cid, user_email))
+                    conn.commit()
+                conn.close()
+        except Exception as e:
+            print("[Supabase Un-Tombstone Sync Warning]:", e)
 
     synced_convs = 0
     synced_msgs = 0
