@@ -381,10 +381,10 @@ async def restore_from_backup_cascade(
                         msg_rows = cur.fetchall()
                         messages_map[cid] = [
                             {
-                                "id": mrow[0],
+                                "id": str(mrow[0]),
                                 "conversationId": cid,
-                                "sender": mrow[1],
-                                "assistant": mrow[1] == "assistant",
+                                "sender": str(mrow[1] or "user"),
+                                "assistant": str(mrow[1] or "").lower() == "assistant",
                                 "text": decrypt_aes_gcm(mrow[2], user_email),
                                 "timestamp": mrow[3].strftime("%I:%M %p") if hasattr(mrow[3], "strftime") else "Recently"
                             }

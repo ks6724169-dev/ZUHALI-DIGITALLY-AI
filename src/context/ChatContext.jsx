@@ -44,6 +44,41 @@ export function ChatProvider({ children }) {
     } catch (e) {}
   };
 
+  // Helper to deduplicate messages and prevent duplicate renders on refresh
+  const deduplicateMessages = (messagesList) => {
+    if (!Array.isArray(messagesList)) return [];
+    const seenIds = new Set();
+    const seenTexts = new Set();
+    const clean = [];
+
+    for (const m of messagesList) {
+      if (!m) continue;
+      const idStr = String(m.id || '');
+      const textTrim = String(m.text || '').trim();
+      const isAssistant = Boolean(m.assistant);
+      const contentKey = `${isAssistant ? 'ai' : 'usr'}:::${textTrim}`;
+
+      // Check duplicate ID
+      if (idStr && seenIds.has(idStr)) {
+        continue;
+      }
+      // Check duplicate identical text & role (only if text is non-empty)
+      if (textTrim && seenTexts.has(contentKey)) {
+        continue;
+      }
+
+      if (idStr) seenIds.add(idStr);
+      if (textTrim) seenTexts.add(contentKey);
+
+      clean.push({
+        ...m,
+        id: idStr || 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        assistant: isAssistant
+      });
+    }
+    return clean;
+  };
+
   // Conversations for the currently logged-in user (NO DUMMY DEMO CHATS!)
   const [conversations, setConversations] = useState(() => {
     // Clean up old legacy demo storage keys
@@ -76,7 +111,16 @@ export function ChatProvider({ children }) {
   const [messagesMap, setMessagesMap] = useState(() => {
     const saved = localStorage.getItem(`zuhali_messages_map_${userKey}`);
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) {}
+      try {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          const cleaned = {};
+          Object.keys(parsed).forEach((cid) => {
+            cleaned[cid] = deduplicateMessages(parsed[cid]);
+          });
+          return cleaned;
+        }
+      } catch (e) {}
     }
     return {};
   });
@@ -121,7 +165,11 @@ export function ChatProvider({ children }) {
         try {
           const parsed = JSON.parse(savedMsgs) || {};
           deletedIds.forEach((id) => delete parsed[id]);
-          loadedMsgs = parsed;
+          const cleaned = {};
+          Object.keys(parsed).forEach((cid) => {
+            cleaned[cid] = deduplicateMessages(parsed[cid]);
+          });
+          loadedMsgs = cleaned;
         } catch (e) {}
       }
       if (savedProjs) {
@@ -167,20 +215,19 @@ export function ChatProvider({ children }) {
               return merged;
             });
 
-            // Merge messagesMap (never resurrect messages for deleted conversations)
+            // Merge messagesMap (never resurrect messages for deleted conversations, never duplicate)
             if (res.messagesMap && Object.keys(res.messagesMap).length > 0) {
               setMessagesMap((prev) => {
                 const updated = { ...prev };
                 Object.keys(res.messagesMap).forEach((cid) => {
                   if (deletedIds.has(cid)) return;
-                  if (!updated[cid] || updated[cid].length === 0) {
-                    updated[cid] = res.messagesMap[cid];
+                  const localList = updated[cid] || [];
+                  const cloudList = res.messagesMap[cid] || [];
+                  if (localList.length === 0) {
+                    updated[cid] = deduplicateMessages(cloudList);
                   } else {
-                    const existingIds = new Set(updated[cid].map((m) => m.id));
-                    const newFromCloud = res.messagesMap[cid].filter((m) => !existingIds.has(m.id));
-                    if (newFromCloud.length > 0) {
-                      updated[cid] = [...updated[cid], ...newFromCloud];
-                    }
+                    // Merge local and cloud without ANY duplicates!
+                    updated[cid] = deduplicateMessages([...localList, ...cloudList]);
                   }
                 });
                 safeSetItem(`zuhali_messages_map_${userKey}`, JSON.stringify(updated));
@@ -325,11 +372,11 @@ export function ChatProvider({ children }) {
           // 1. Primary Sync: Google Cloud Firestore
           getFirebaseDb().then(m => m.syncMessagesToFirestore(activeConvId, messagesMap[activeConvId], userKey)).catch(() => {});
 
-          // 2. Secondary Backup: Supabase PostgreSQL
-          const recentMsgs = messagesMap[activeConvId].slice(-15).map((m) => ({
-            id: m.id,
+          // 2. Secondary Backup: Supabase PostgreSQL / TiDB Cloud
+          const recentMsgs = messagesMap[activeConvId].slice(-25).map((m) => ({
+            id: String(m.id),
             conversationId: activeConvId,
-            sender: m.sender || 'user',
+            sender: m.assistant ? 'assistant' : 'user',
             text: m.text || ''
           }));
           const msgPayload = { messages: recentMsgs };
@@ -548,7 +595,7 @@ export function ChatProvider({ children }) {
       content: text.trim() || (rawAttachments.length > 0 ? `Analysis of ${rawAttachments.length} attached file(s)` : '')
     });
 
-    const userMessageId = Date.now();
+    const userMessageId = 'msg_' + Date.now();
     const attachmentsPayload = rawAttachments.map((att) => ({
       name: att.name,
       type: att.type,
@@ -559,6 +606,7 @@ export function ChatProvider({ children }) {
     const userMessage = {
       id: userMessageId,
       assistant: false,
+      sender: 'user',
       text: text.trim(),
       artifactMode: Boolean(options?.artifactMode),
       artifactSubMode: options?.artifactSubMode || 'default',
@@ -569,10 +617,11 @@ export function ChatProvider({ children }) {
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
 
-    const assistantMessageId = userMessageId + 1;
+    const assistantMessageId = 'msg_' + (Date.now() + 1);
     const initialAssistantMsg = {
       id: assistantMessageId,
       assistant: true,
+      sender: 'assistant',
       text: '',
       artifactMode: Boolean(options?.artifactMode),
       artifactSubMode: options?.artifactSubMode || 'default',
