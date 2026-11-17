@@ -377,7 +377,7 @@ async def restore_from_backup_cascade(
                             "isPinned": bool(pinned),
                             "isArchived": bool(archived)
                         })
-                        cur.execute("SELECT id, sender, text, created_at FROM chat_messages_backup WHERE conversation_id = %s AND text IS NOT NULL AND text != '' ORDER BY created_at ASC LIMIT 100;", (cid,))
+                        cur.execute("SELECT id, sender, text, created_at FROM chat_messages_backup WHERE conversation_id = %s AND text IS NOT NULL AND text != '' ORDER BY created_at ASC, id ASC LIMIT 100;", (cid,))
                         msg_rows = cur.fetchall()
                         messages_map[cid] = [
                             {

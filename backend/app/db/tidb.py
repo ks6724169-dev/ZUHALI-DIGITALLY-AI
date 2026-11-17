@@ -64,8 +64,7 @@ def sync_messages_to_tidb(conv_id: str, messages: List[Dict[str, Any]], user_ema
             VALUES (%s, %s, %s, %s, %s, NOW())
             ON DUPLICATE KEY UPDATE
                 sender = VALUES(sender),
-                text = VALUES(text),
-                created_at = NOW();
+                text = VALUES(text);
             """
             for m in messages:
                 mid = m.get("id") or f"tidb_{conv_id}_{synced}"

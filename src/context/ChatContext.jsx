@@ -51,6 +51,16 @@ export function ChatProvider({ children }) {
     const seenTexts = new Set();
     const clean = [];
 
+    const extractMsgTimestamp = (m) => {
+      if (!m) return 0;
+      if (typeof m.id === 'number') return m.id;
+      if (typeof m.id === 'string') {
+        const digits = m.id.replace(/\D/g, '');
+        if (digits && digits.length >= 10) return parseInt(digits.slice(0, 15), 10);
+      }
+      return 0;
+    };
+
     for (const m of messagesList) {
       if (!m) continue;
       const idStr = String(m.id || '');
@@ -76,6 +86,21 @@ export function ChatProvider({ children }) {
         assistant: isAssistant
       });
     }
+
+    // Chronological Strict Sorting:
+    // Ensures question ALWAYS renders above the answer, never in reverse order!
+    clean.sort((a, b) => {
+      const timeA = extractMsgTimestamp(a);
+      const timeB = extractMsgTimestamp(b);
+      if (timeA && timeB && timeA !== timeB) {
+        return timeA - timeB;
+      }
+      // If timestamps are identical or cannot be parsed, user prompt must always come before assistant reply!
+      if (!a.assistant && b.assistant) return -1;
+      if (a.assistant && !b.assistant) return 1;
+      return 0;
+    });
+
     return clean;
   };
 
