@@ -232,17 +232,13 @@ export function ChatProvider({ children }) {
 
             console.log(`[Cloud Cross-Device Sync]: Merging ${cleanCloudConvs.length} conversations from ${res.source}`);
 
-            // 2. Reconcile conversations: Drop any local conversation that was deleted or not in cloud!
+            // 2. Reconcile conversations without ever dropping non-deleted local chats!
             setConversations((localConvs) => {
               const cleanLocal = (localConvs || []).filter((c) => c && !deletedIds.has(c.id));
-              const cloudIds = new Set(cleanCloudConvs.map((c) => c.id));
               const merged = [...cleanCloudConvs];
               
               cleanLocal.forEach((c) => {
-                if (cloudIds.has(c.id) || deletedIds.has(c.id)) return;
-                // Only keep brand new offline draft created locally within last 3 minutes
-                const isRecentDraft = c.id && c.id.startsWith('conv_') && (Date.now() - parseInt(c.id.replace('conv_', ''), 10)) < 180000;
-                if (isRecentDraft) {
+                if (!merged.some((cloudC) => cloudC.id === c.id) && !deletedIds.has(c.id)) {
                   merged.push(c);
                 }
               });
@@ -277,8 +273,10 @@ export function ChatProvider({ children }) {
 
             // Ensure active conversation points to latest valid conversation if needed
             setActiveConvId((curr) => {
-              if (curr && !deletedIds.has(curr) && !curr.startsWith('conv_')) return curr;
-              return cleanCloudConvs[0]?.id || curr;
+              if (curr && !deletedIds.has(curr)) return curr;
+              const saved = localStorage.getItem(`zuhali_active_conv_${userKey}`);
+              if (saved && !deletedIds.has(saved)) return saved;
+              return cleanCloudConvs[0]?.id || curr || ('conv_' + Date.now());
             });
           } else if (res?.deletedConvIds && res.deletedConvIds.length > 0) {
             // Even if cloud list is empty, purge deleted IDs from local state & storage
@@ -314,7 +312,8 @@ export function ChatProvider({ children }) {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`
+                'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`,
+                'X-User-Key': userKey
               },
               body: JSON.stringify(item.payload)
             }).catch(() => {});
@@ -379,7 +378,8 @@ export function ChatProvider({ children }) {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`
+            'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`,
+            'X-User-Key': userKey
           },
           body: JSON.stringify(syncPayload)
         }).catch(() => {
@@ -440,7 +440,8 @@ export function ChatProvider({ children }) {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`
+                'Authorization': `Bearer ${localStorage.getItem('zuhali_token') || ''}`,
+                'X-User-Key': userKey
               },
               body: JSON.stringify(msgPayload)
             }).catch(() => {

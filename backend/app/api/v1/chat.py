@@ -169,10 +169,43 @@ def _safe_project_dir(user_key: str, project_name: str) -> Path:
         raise HTTPException(status_code=400, detail="Unsafe project path detected")
     return candidate
 
+def resolve_user_identity(
+    authorization: Optional[str] = None,
+    x_user_key: Optional[str] = None,
+    x_guest_session_id: Optional[str] = None
+) -> str:
+    user_email = None
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[7:].strip()
+        claims = decode_access_token(token)
+        if claims and claims.get("sub"):
+            sub = claims["sub"]
+            if isinstance(sub, str) and sub.startswith("{") and "sub" in sub:
+                import ast
+                try:
+                    parsed = ast.literal_eval(sub)
+                    user_email = str(parsed.get("sub", "")).lower()
+                except Exception:
+                    user_email = str(sub).lower()
+            else:
+                user_email = str(sub).lower()
+
+    if not user_email and x_user_key and x_user_key != "guest":
+        clean_key = x_user_key.replace("_gmail_com", "@gmail.com")
+        if "@" in clean_key:
+            user_email = clean_key.lower()
+
+    if not user_email:
+        guest_raw = str(x_guest_session_id or "guest").lower()
+        user_email = guest_raw if guest_raw.startswith("guest_") else f"guest_{guest_raw}"
+
+    return user_email
+
 @router.post("/backup/sync")
 async def sync_backup_to_databases(
     req: Dict[str, Any],
     authorization: Optional[str] = Header(None),
+    x_user_key: Optional[str] = Header(None, alias="X-User-Key"),
     x_guest_session_id: Optional[str] = Header(None, alias="X-Guest-Session-ID")
 ):
     """
@@ -181,16 +214,7 @@ async def sync_backup_to_databases(
     Turso Edge SQLite, and TiDB Cloud Serverless.
     Strictly verifies JWT Bearer token to prevent user spoofing.
     """
-    user_email = None
-    if authorization and authorization.startswith("Bearer "):
-        token = authorization[7:].strip()
-        claims = decode_access_token(token)
-        if claims and claims.get("sub"):
-            user_email = str(claims["sub"]).lower()
-
-    if not user_email:
-        guest_raw = str(x_guest_session_id or "guest").lower()
-        user_email = guest_raw if guest_raw.startswith("guest_") else f"guest_{guest_raw}"
+    user_email = resolve_user_identity(authorization, x_user_key, x_guest_session_id)
 
     conversations = req.get("conversations", [])
     messages = req.get("messages", [])
@@ -333,31 +357,7 @@ async def restore_from_backup_cascade(
     Restores conversations and messages across cloud backups:
     Cascade priority: TiDB Cloud -> Turso Edge -> Supabase PostgreSQL.
     """
-    user_email = None
-    if authorization and authorization.startswith("Bearer "):
-        token = authorization[7:].strip()
-        claims = decode_access_token(token)
-        if claims and claims.get("sub"):
-            sub = claims["sub"]
-            if isinstance(sub, str) and sub.startswith("{") and "sub" in sub:
-                import ast
-                try:
-                    parsed = ast.literal_eval(sub)
-                    user_email = str(parsed.get("sub", "")).lower()
-                except Exception:
-                    user_email = sub.lower()
-            else:
-                user_email = str(sub).lower()
-
-    if not user_email and x_user_key and x_user_key != "guest":
-        # Decode sanitized key if passed as backup
-        clean_key = x_user_key.replace("_gmail_com", "@gmail.com")
-        if "@" in clean_key:
-            user_email = clean_key.lower()
-
-    if not user_email:
-        guest_raw = str(x_guest_session_id or "guest").lower()
-        user_email = guest_raw if guest_raw.startswith("guest_") else f"guest_{guest_raw}"
+    user_email = resolve_user_identity(authorization, x_user_key, x_guest_session_id)
 
     deleted_ids = []
     # 0. Fetch permanent server-side deleted tombstones so all devices immediately purge deleted chats!
@@ -515,30 +515,7 @@ async def delete_conversation_across_all_databases(
     if not clean_cid:
         raise HTTPException(status_code=400, detail="Invalid conversation ID")
 
-    user_email = None
-    if authorization and authorization.startswith("Bearer "):
-        token = authorization[7:].strip()
-        claims = decode_access_token(token)
-        if claims and claims.get("sub"):
-            sub = claims["sub"]
-            if isinstance(sub, str) and sub.startswith("{") and "sub" in sub:
-                import ast
-                try:
-                    parsed = ast.literal_eval(sub)
-                    user_email = str(parsed.get("sub", "")).lower()
-                except Exception:
-                    user_email = sub.lower()
-            else:
-                user_email = str(sub).lower()
-
-    if not user_email and x_user_key and x_user_key != "guest":
-        clean_key = x_user_key.replace("_gmail_com", "@gmail.com")
-        if "@" in clean_key:
-            user_email = clean_key.lower()
-
-    if not user_email:
-        guest_raw = str(x_guest_session_id or "guest").lower()
-        user_email = guest_raw if guest_raw.startswith("guest_") else f"guest_{guest_raw}"
+    user_email = resolve_user_identity(authorization, x_user_key, x_guest_session_id)
 
     deletion_report = {"supabase": False, "turso": False, "tidb": False}
 
