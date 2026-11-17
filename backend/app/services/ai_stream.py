@@ -115,7 +115,7 @@ async def stream_bharatrouter(messages: List[Dict[str, str]], model: str = "gpt-
     payload = {
         "model": model,
         "messages": messages,
-        "max_tokens": 4096,
+        "max_tokens": 8192,
         "stream": True,
         "temperature": 0.7
     }
@@ -148,7 +148,7 @@ async def stream_openrouter(messages: List[Dict[str, str]], model: str = "nvidia
     payload = {
         "model": model,
         "messages": messages,
-        "max_tokens": 4096,
+        "max_tokens": 8192,
         "stream": True,
         "temperature": 0.7
     }
@@ -211,7 +211,7 @@ async def stream_gemini(messages: List[Dict[str, str]], model: str = "gemini-3.5
     payload = {
         "contents": contents,
         "generationConfig": {
-            "maxOutputTokens": 4096,
+            "maxOutputTokens": 8192,
             "temperature": 0.7
         }
     }
@@ -260,7 +260,7 @@ async def stream_groq(messages: List[Dict[str, str]], model: str = "openai/gpt-o
     payload = {
         "model": model,
         "messages": messages,
-        "max_tokens": 4096,
+        "max_tokens": 8192,
         "stream": True,
         "temperature": 0.7
     }
@@ -314,7 +314,7 @@ async def stream_cloudflare(messages: List[Dict[str, str]], model: str = "@cf/op
     }
     payload = {
         "messages": messages,
-        "max_tokens": 4096,
+        "max_tokens": 8192,
         "stream": True
     }
 
@@ -352,7 +352,7 @@ async def stream_sarvam(messages: List[Dict[str, str]], model: str = "sarvam-105
         "model": model,
         "messages": messages,
         "temperature": 0.7,
-        "max_tokens": 4096
+        "max_tokens": 8192
     }
 
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
@@ -506,34 +506,36 @@ async def generate_ai_stream(
     mode = (model_preference or "medium").lower()
 
     # 4. Define cascading priority queues
+    # Priority 1: Groq LPU (Hardware inference, ~220 tokens/sec, sub-second TTFT, zero latency)
+    # Priority 2: Gemini 2.5 Flash & 3.5 Flash-Lite (Google Official, multimodal, deep context)
+    # Priority 3: OpenRouter, Cloudflare Edge, BharatRouter, Sarvam
     if "fast" in mode:
         targets = [
-            ("gemini", "gemini-3.5-flash-lite"),
-            ("openrouter", "nvidia/nemotron-3.5-lightning:free"),
             ("groq", "openai/gpt-oss-120b"),
-            ("bharatrouter", "gpt-oss-120b"),
+            ("gemini", "gemini-3.5-flash-lite"),
+            ("gemini", "gemini-2.5-flash"),
+            ("openrouter", "nvidia/nemotron-3.5-lightning:free"),
             ("cloudflare", "@cf/openai/gpt-oss-120b")
         ]
     elif "complex" in mode or "high" in mode:
         targets = [
-            ("gemini", "gemini-2.5-flash"),
-            ("openrouter", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"),
-            ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
-            ("sarvam", "sarvam-105b"),
             ("groq", "openai/gpt-oss-120b"),
-            ("bharatrouter", "gpt-oss-120b"),
-            ("gemini", "gemini-3.5-flash-lite")
-        ]
-    else:
-        # Balanced (Medium) Mode
-        targets = [
+            ("gemini", "gemini-2.5-flash"),
             ("gemini", "gemini-3.5-flash-lite"),
             ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
-            ("gemini", "gemini-2.5-flash"),
-            ("cloudflare", "@cf/openai/gpt-oss-120b"),
-            ("bharatrouter", "gpt-oss-120b"),
             ("sarvam", "sarvam-105b"),
-            ("groq", "openai/gpt-oss-120b")
+            ("cloudflare", "@cf/openai/gpt-oss-120b")
+        ]
+    else:
+        # Balanced (Medium) Mode - Default
+        targets = [
+            ("groq", "openai/gpt-oss-120b"),
+            ("gemini", "gemini-2.5-flash"),
+            ("gemini", "gemini-3.5-flash-lite"),
+            ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
+            ("cloudflare", "@cf/openai/gpt-oss-120b"),
+            ("sarvam", "sarvam-105b"),
+            ("bharatrouter", "gpt-oss-120b")
         ]
 
     # Global backup in case chosen queue exhausts

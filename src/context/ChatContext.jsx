@@ -524,26 +524,23 @@ export function ChatProvider({ children }) {
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
-        buffer = lines.pop(); // keep last incomplete line in buffer
+        buffer = lines.pop() || ''; // keep last incomplete line in buffer
 
-        const batchTokens = [];
+        let newTokens = '';
         for (const line of lines) {
           const trimmed = line.trim();
           if (trimmed.startsWith('data: ')) {
             try {
               const payload = JSON.parse(trimmed.slice(6));
               if (payload.token) {
-                const subPieces = String(payload.token).match(/\S+\s*|\s+/g) || [String(payload.token)];
-                for (let i = 0; i < subPieces.length; i += 2) {
-                  batchTokens.push(subPieces.slice(i, i + 2).join(''));
-                }
+                newTokens += payload.token;
               }
             } catch (err) {}
           }
         }
 
-        for (let idx = 0; idx < batchTokens.length; idx++) {
-          accumulatedText += batchTokens[idx];
+        if (newTokens) {
+          accumulatedText += newTokens;
           const snapshotText = accumulatedText;
           setMessagesMap((prev) => {
             const msgs = prev[targetConvId] || [];
@@ -554,10 +551,26 @@ export function ChatProvider({ children }) {
               )
             };
           });
-          if (batchTokens.length > 1 && idx < batchTokens.length - 1) {
-            await new Promise((r) => setTimeout(r, 12));
-          }
         }
+      }
+
+      if (buffer.trim().startsWith('data: ')) {
+        try {
+          const payload = JSON.parse(buffer.trim().slice(6));
+          if (payload.token) {
+            accumulatedText += payload.token;
+            const snapshotText = accumulatedText;
+            setMessagesMap((prev) => {
+              const msgs = prev[targetConvId] || [];
+              return {
+                ...prev,
+                [targetConvId]: msgs.map((m) =>
+                  m.id === assistantMessageId ? { ...m, text: snapshotText } : m
+                )
+              };
+            });
+          }
+        } catch (err) {}
       }
     } catch (err) {
       console.warn('[SSE Stream Fallback]:', err.message);
@@ -669,28 +682,53 @@ export function ChatProvider({ children }) {
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
-        buffer = lines.pop();
+        buffer = lines.pop() || '';
 
+        let newTokens = '';
         for (const line of lines) {
           const trimmed = line.trim();
           if (trimmed.startsWith('data: ')) {
             try {
               const payload = JSON.parse(trimmed.slice(6));
               if (payload.token) {
-                accumulatedText += payload.token;
-                setMessagesMap((prev) => {
-                  const currentList = prev[activeConvId] || [];
-                  return {
-                    ...prev,
-                    [activeConvId]: currentList.map((m) =>
-                      m.id === messageId ? { ...m, text: accumulatedText } : m
-                    )
-                  };
-                });
+                newTokens += payload.token;
               }
             } catch (err) {}
           }
         }
+
+        if (newTokens) {
+          accumulatedText += newTokens;
+          const snapshotText = accumulatedText;
+          setMessagesMap((prev) => {
+            const currentList = prev[activeConvId] || [];
+            return {
+              ...prev,
+              [activeConvId]: currentList.map((m) =>
+                m.id === messageId ? { ...m, text: snapshotText } : m
+              )
+            };
+          });
+        }
+      }
+
+      if (buffer.trim().startsWith('data: ')) {
+        try {
+          const payload = JSON.parse(buffer.trim().slice(6));
+          if (payload.token) {
+            accumulatedText += payload.token;
+            const snapshotText = accumulatedText;
+            setMessagesMap((prev) => {
+              const currentList = prev[activeConvId] || [];
+              return {
+                ...prev,
+                [activeConvId]: currentList.map((m) =>
+                  m.id === messageId ? { ...m, text: snapshotText } : m
+                )
+              };
+            });
+          }
+        } catch (err) {}
       }
     } catch (e) {
       setMessagesMap((prev) => ({
