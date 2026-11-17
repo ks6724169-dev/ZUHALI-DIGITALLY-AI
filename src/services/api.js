@@ -3,7 +3,7 @@ export const API_HOST = (import.meta.env.VITE_BACKEND_URL !== undefined && impor
   ? import.meta.env.VITE_BACKEND_URL
   : (typeof window !== 'undefined' && window.location.hostname.includes('vercel.app')
       ? '' // On Vercel, call its own unified Serverless FastAPI backend!
-      : (typeof window !== 'undefined' && (window.location.hostname.includes('web.app') || window.location.hostname.includes('pages.dev') || window.location.hostname.includes('netlify.app') || window.location.hostname.includes('hf.space'))
+      : (typeof window !== 'undefined' && (window.location.hostname.includes('web.app') || window.location.hostname.includes('firebaseapp.com') || window.location.hostname.includes('pages.dev') || window.location.hostname.includes('netlify.app') || window.location.hostname.includes('hf.space'))
           ? 'https://zuhali-ai.vercel.app' // Connect directly to ultra-fast Vercel Backend!
           : 'https://zuhali-ai.vercel.app'));
 
