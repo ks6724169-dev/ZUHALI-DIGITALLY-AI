@@ -231,13 +231,15 @@ async def sync_backup_to_databases(
                     cid = str(m.get("conversationId", "")).strip()
                     sender = str(m.get("sender", "user"))[:32]
                     text = str(m.get("text", ""))[:50000]
-                    if not mid or not cid:
+                    if not mid or not cid or not text.strip():
                         continue
                     secured_text = encrypt_aes_gcm(text, user_email)
                     cur.execute("""
                         INSERT INTO public.chat_messages_backup (id, conversation_id, user_email, sender, text, created_at)
                         VALUES (%s, %s, %s, %s, %s, NOW())
-                        ON CONFLICT (id) DO NOTHING;
+                        ON CONFLICT (id) DO UPDATE SET
+                            sender = EXCLUDED.sender,
+                            text = EXCLUDED.text;
                     """, (mid, cid, user_email, sender, secured_text))
                     synced_msgs += 1
 
@@ -472,8 +474,24 @@ async def restore_from_backup_cascade(
                         for r in conv_rows
                         if r[0] not in deleted_ids
                     ]
+                    messages_map = {}
+                    for c in conversations:
+                        cid = c["id"]
+                        cur.execute("SELECT id, sender, text, created_at FROM public.chat_messages_backup WHERE conversation_id = %s AND text IS NOT NULL AND text != '' ORDER BY created_at ASC, id ASC LIMIT 100;", (cid,))
+                        msg_rows = cur.fetchall()
+                        messages_map[cid] = [
+                            {
+                                "id": str(mrow[0]),
+                                "conversationId": cid,
+                                "sender": str(mrow[1] or "user"),
+                                "assistant": str(mrow[1] or "").lower() == "assistant",
+                                "text": decrypt_aes_gcm(mrow[2], user_email),
+                                "timestamp": mrow[3].strftime("%I:%M %p") if hasattr(mrow[3], "strftime") else "Recently"
+                            }
+                            for mrow in msg_rows
+                        ]
                     conn.close()
-                    return {"status": "success", "source": "supabase_postgresql", "conversations": conversations, "messagesMap": {}, "deletedConvIds": deleted_ids}
+                    return {"status": "success", "source": "supabase_postgresql", "conversations": conversations, "messagesMap": messages_map, "deletedConvIds": deleted_ids}
             conn.close()
     except Exception as e:
         print("[Supabase Restore Fallback Error]:", e)

@@ -222,10 +222,10 @@ export async function syncMessagesToFirestore(convId: string, messages: any[], u
         id: msgId,
         conversationId,
         ownerId: userId,
-        sender: String(msg.sender || 'user').slice(0, 32),
+        sender: String(msg.sender || (msg.assistant ? 'assistant' : 'user')).slice(0, 32),
         text: securedText,
-        createdAt: serverTimestamp(),
-      });
+        updatedAt: serverTimestamp(),
+      }, { merge: true });
     } catch (e) {}
   }
 }

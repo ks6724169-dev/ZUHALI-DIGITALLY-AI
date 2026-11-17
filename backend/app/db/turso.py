@@ -79,17 +79,19 @@ def sync_messages_to_turso(conv_id: str, messages: List[Dict[str, Any]]) -> bool
 
     stmts = []
     for msg in messages:
-        msg_id = msg.get("id") or f"turso_{conv_id}_{len(stmts)}"
-        role = msg.get("role") or "user"
-        content = msg.get("content") or ""
+        content = msg.get("content") or msg.get("text") or ""
+        if not content or not str(content).strip():
+            continue
+        msg_id = str(msg.get("id") or f"turso_{conv_id}_{len(stmts)}")
+        role = str(msg.get("role") or msg.get("sender") or "user")
         created_at = msg.get("timestamp") or msg.get("created_at") or None
 
         sql = """
         INSERT INTO chat_messages_backup (id, conversation_id, role, content, created_at)
         VALUES (?, ?, ?, ?, COALESCE(?, datetime('now')))
         ON CONFLICT(id) DO UPDATE SET
-            content = excluded.content,
-            created_at = excluded.created_at;
+            role = excluded.role,
+            content = excluded.content;
         """
         stmts.append({
             "sql": sql,
