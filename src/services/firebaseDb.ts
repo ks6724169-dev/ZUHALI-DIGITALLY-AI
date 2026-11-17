@@ -250,3 +250,29 @@ export async function deleteConversationFromFirestore(convId: string, userKey?: 
     console.warn('[Firestore] Delete conversation error:', error);
   }
 }
+
+/**
+ * Sync User Profile to Google Cloud Firestore Client Vault
+ */
+export async function syncUserProfileToFirestore(profile: any, userKey?: string): Promise<void> {
+  if (!profile) return;
+  const userId = resolveUserId(userKey || profile.id || profile.email);
+  try {
+    const rawData = JSON.stringify({
+      id: profile.id || userId,
+      email: profile.email,
+      name: profile.name,
+      avatar: profile.avatar || '',
+      updatedAt: new Date().toISOString()
+    });
+    const securedData = await encryptData(rawData, userId);
+    await setDoc(doc(db, 'users', userId, 'profile', 'info'), {
+      id: userId,
+      ownerId: userId,
+      payload: securedData,
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+  } catch (error) {
+    // Non-blocking sync error
+  }
+}

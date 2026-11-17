@@ -97,3 +97,86 @@ def sync_messages_to_turso(conv_id: str, messages: List[Dict[str, Any]]) -> bool
         })
 
     return execute_turso_stmts(stmts)
+
+def sync_user_to_turso(user_id: str, email: str, canonical_email: str, full_name: str, password_hash: str, is_verified: bool = False) -> bool:
+    """
+    Synchronizes user authentication profile to Turso libSQL Edge SQLite.
+    Ensures zero-downtime login redundancy at the edge.
+    """
+    sql = """
+    INSERT INTO users_auth_backup (id, email, canonical_email, full_name, password_hash, is_verified, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+    ON CONFLICT(canonical_email) DO UPDATE SET
+        email = excluded.email,
+        full_name = excluded.full_name,
+        password_hash = excluded.password_hash,
+        is_verified = excluded.is_verified,
+        updated_at = datetime('now');
+    """
+    return execute_turso_stmts([{
+        "sql": sql,
+        "args": [user_id, email, canonical_email, full_name, password_hash, 1 if is_verified else 0]
+    }])
+
+def get_user_from_turso(canonical_email: str) -> Optional[Dict[str, Any]]:
+    """
+    Fetches user profile from Turso Edge SQLite during database failover.
+    """
+    token = settings.TURSO_AUTH_TOKEN
+    if not token or not settings.TURSO_DATABASE_URL:
+        return None
+
+    url = get_turso_pipeline_url()
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json"
+    }
+
+    req_body = {
+        "requests": [
+            {
+                "type": "execute",
+                "stmt": {
+                    "sql": "SELECT id, email, canonical_email, full_name, password_hash, is_verified, created_at FROM users_auth_backup WHERE canonical_email = ? LIMIT 1;",
+                    "args": [{"type": "text", "value": canonical_email}]
+                }
+            },
+            {"type": "close"}
+        ]
+    }
+
+    try:
+        r = requests.post(url, headers=headers, json=req_body, timeout=4)
+        if r.status_code == 200:
+            results = r.json().get("results", [])
+            if results:
+                rows = results[0].get("response", {}).get("result", {}).get("rows", [])
+                if rows:
+                    row = rows[0]
+                    return {
+                        "id": row[0].get("value"),
+                        "email": row[1].get("value"),
+                        "canonical_email": row[2].get("value"),
+                        "full_name": row[3].get("value"),
+                        "password_hash": row[4].get("value"),
+                        "is_verified": bool(row[5].get("value")),
+                        "created_at": str(row[6].get("value"))
+                    }
+        return None
+    except Exception as e:
+        print("[Turso User Lookup Error]:", e)
+        return None
+
+def mark_user_verified_in_turso(canonical_email: str) -> bool:
+    """
+    Marks user as verified in Turso Edge SQLite.
+    """
+    sql = "UPDATE users_auth_backup SET is_verified = 1, updated_at = datetime('now') WHERE canonical_email = ?;"
+    return execute_turso_stmts([{"sql": sql, "args": [canonical_email]}])
+
+def update_user_password_in_turso(canonical_email: str, new_password_hash: str) -> bool:
+    """
+    Updates password hash in Turso Edge SQLite.
+    """
+    sql = "UPDATE users_auth_backup SET password_hash = ?, updated_at = datetime('now') WHERE canonical_email = ?;"
+    return execute_turso_stmts([{"sql": sql, "args": [new_password_hash, canonical_email]}])

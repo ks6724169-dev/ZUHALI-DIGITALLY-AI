@@ -1,19 +1,11 @@
 {
-  "framework": "vite",
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://zuhali-backend.onrender.com/api/$1"
-    },
-    {
-      "source": "/health",
-      "destination": "https://zuhali-backend.onrender.com/health"
-    },
-    {
-      "source": "/((?!assets/|.*\\..*).*)",
-      "destination": "/index.html"
+      "destination": "/api/index.py"
     }
   ]
 }

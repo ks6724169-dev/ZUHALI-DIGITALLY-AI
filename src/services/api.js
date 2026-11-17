@@ -1,7 +1,11 @@
 // Zuhali API Client for Backend Communication
-export const API_HOST = (typeof window !== 'undefined' && (window.location.hostname.includes('vercel.app') || window.location.hostname.includes('web.app')))
-  ? 'https://zuhali-backend.onrender.com'
-  : (import.meta.env.VITE_BACKEND_URL || '');
+export const API_HOST = (import.meta.env.VITE_BACKEND_URL !== undefined && import.meta.env.VITE_BACKEND_URL !== '')
+  ? import.meta.env.VITE_BACKEND_URL
+  : (typeof window !== 'undefined' && window.location.hostname.includes('vercel.app')
+      ? '' // On Vercel, call its own unified Serverless FastAPI backend!
+      : (typeof window !== 'undefined' && (window.location.hostname.includes('web.app') || window.location.hostname.includes('pages.dev') || window.location.hostname.includes('netlify.app') || window.location.hostname.includes('hf.space'))
+          ? 'https://zuhali-backend.onrender.com'
+          : ''));
 
 export const API_BASE = `${API_HOST}/api/v1`;
 

@@ -31,3 +31,7 @@ firebase-debug.log*
 workspace/
 
 .vercel
+
+# Firebase CLI cache & logs
+.firebase/
+firebase-debug.log

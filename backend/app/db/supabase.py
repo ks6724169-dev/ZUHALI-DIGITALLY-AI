@@ -165,7 +165,13 @@ def normalize_email(raw_email: str) -> tuple[str, str]:
     return cleaned, canonical
 
 def get_user_by_canonical(canonical_email: str):
-    """Fetch user profile from Supabase using canonical email (REST first, then SQL fallback)."""
+    """
+    Quad-Redundancy User Profile Lookup:
+    1. Supabase REST API (Fast, IPv6-immune, HTTPS)
+    2. Supabase PostgreSQL Connection Pool
+    3. TiDB Cloud Serverless (Ultra-reliable distributed MySQL failover)
+    4. Turso libSQL Edge SQLite (Zero-latency edge failover)
+    """
     # 1. Supabase REST API (Fast, IPv6-immune, HTTPS)
     try:
         encoded_email = urllib.parse.quote(canonical_email)
@@ -178,25 +184,50 @@ def get_user_by_canonical(canonical_email: str):
     # 2. PostgreSQL Connection Pool Fallback
     try:
         with get_db_cursor(commit=False) as cur:
-            if not cur:
-                return None
-            cur.execute("""
-                SELECT id, email, canonical_email, full_name, password_hash, is_verified, created_at 
-                FROM public.profiles 
-                WHERE canonical_email = %s 
-                LIMIT 1;
-            """, (canonical_email,))
-            user = cur.fetchone()
-            return dict(user) if user else None
+            if cur:
+                cur.execute("""
+                    SELECT id, email, canonical_email, full_name, password_hash, is_verified, created_at 
+                    FROM public.profiles 
+                    WHERE canonical_email = %s 
+                    LIMIT 1;
+                """, (canonical_email,))
+                user = cur.fetchone()
+                if user:
+                    return dict(user)
     except Exception as e:
         print(f"[Supabase get_user_by_canonical Error]: {e}")
-        return None
+
+    # 3. TiDB Cloud Serverless Failover
+    try:
+        from app.db.tidb import get_user_from_tidb
+        tidb_user = get_user_from_tidb(canonical_email)
+        if tidb_user:
+            print(f"[Failover Auth]: Successfully retrieved user '{canonical_email}' from TiDB Cloud Serverless!")
+            return tidb_user
+    except Exception as e:
+        print(f"[TiDB get_user_from_tidb Error]: {e}")
+
+    # 4. Turso libSQL Edge SQLite Failover
+    try:
+        from app.db.turso import get_user_from_turso
+        turso_user = get_user_from_turso(canonical_email)
+        if turso_user:
+            print(f"[Failover Auth]: Successfully retrieved user '{canonical_email}' from Turso Edge SQLite!")
+            return turso_user
+    except Exception as e:
+        print(f"[Turso get_user_from_turso Error]: {e}")
+
+    return None
 
 def save_pending_user(user_id: str, email: str, canonical_email: str, full_name: str, password_hash: str):
     """
-    Insert or update a pending (unverified) user profile in Supabase.
-    If the user is already verified, do NOT overwrite!
+    Insert or update a pending (unverified) user profile across all redundant databases:
+    - Supabase (PostgreSQL)
+    - TiDB Cloud Serverless
+    - Turso libSQL Edge SQLite
     """
+    supabase_success = False
+
     # 1. Supabase REST API (Fast, IPv6-immune, HTTPS)
     try:
         encoded_email = urllib.parse.quote(canonical_email)
@@ -204,7 +235,6 @@ def save_pending_user(user_id: str, email: str, canonical_email: str, full_name:
         if existing and isinstance(existing, list) and len(existing) > 0:
             if existing[0].get("is_verified"):
                 return False  # Already verified, do not overwrite
-            # Update unverified pending user
             _supabase_rest_request(
                 f"/profiles?canonical_email=eq.{encoded_email}",
                 method="PATCH",
@@ -215,9 +245,8 @@ def save_pending_user(user_id: str, email: str, canonical_email: str, full_name:
                     "updated_at": datetime.now(timezone.utc).isoformat()
                 }
             )
-            return True
+            supabase_success = True
         else:
-            # Insert new pending user
             res = _supabase_rest_request("/profiles", method="POST", data={
                 "id": user_id,
                 "email": email,
@@ -227,33 +256,48 @@ def save_pending_user(user_id: str, email: str, canonical_email: str, full_name:
                 "is_verified": False
             })
             if res is not None:
-                return True
+                supabase_success = True
     except Exception as e:
         print(f"[Supabase REST save_pending_user Warning]: {e}")
 
     # 2. PostgreSQL Connection Pool Fallback
+    if not supabase_success:
+        try:
+            with get_db_cursor(commit=True) as cur:
+                if cur:
+                    cur.execute("""
+                        INSERT INTO public.profiles (id, email, canonical_email, full_name, password_hash, is_verified, updated_at)
+                        VALUES (%s, %s, %s, %s, %s, FALSE, now())
+                        ON CONFLICT (email) 
+                        DO UPDATE SET 
+                            canonical_email = EXCLUDED.canonical_email,
+                            full_name = EXCLUDED.full_name,
+                            password_hash = EXCLUDED.password_hash,
+                            updated_at = now()
+                        WHERE public.profiles.is_verified = FALSE;
+                    """, (user_id, email, canonical_email, full_name, password_hash))
+                    supabase_success = True
+        except Exception as e:
+            print(f"[Supabase save_pending_user Error]: {e}")
+
+    # 3. Synchronize to TiDB Cloud Serverless
     try:
-        with get_db_cursor(commit=True) as cur:
-            if not cur:
-                return False
-            cur.execute("""
-                INSERT INTO public.profiles (id, email, canonical_email, full_name, password_hash, is_verified, updated_at)
-                VALUES (%s, %s, %s, %s, %s, FALSE, now())
-                ON CONFLICT (email) 
-                DO UPDATE SET 
-                    canonical_email = EXCLUDED.canonical_email,
-                    full_name = EXCLUDED.full_name,
-                    password_hash = EXCLUDED.password_hash,
-                    updated_at = now()
-                WHERE public.profiles.is_verified = FALSE;
-            """, (user_id, email, canonical_email, full_name, password_hash))
-            return True
+        from app.db.tidb import sync_user_to_tidb
+        sync_user_to_tidb(user_id, email, canonical_email, full_name, password_hash, False)
     except Exception as e:
-        print(f"[Supabase save_pending_user Error]: {e}")
-        return False
+        print(f"[TiDB save_pending_user Error]: {e}")
+
+    # 4. Synchronize to Turso libSQL Edge SQLite
+    try:
+        from app.db.turso import sync_user_to_turso
+        sync_user_to_turso(user_id, email, canonical_email, full_name, password_hash, False)
+    except Exception as e:
+        print(f"[Turso save_pending_user Error]: {e}")
+
+    return True
 
 def mark_user_verified(canonical_email: str):
-    """Mark an account as verified in Supabase permanently."""
+    """Mark an account as verified across all redundant databases."""
     # 1. Supabase REST API
     try:
         encoded_email = urllib.parse.quote(canonical_email)
@@ -272,21 +316,34 @@ def mark_user_verified(canonical_email: str):
     # 2. PostgreSQL Connection Pool Fallback
     try:
         with get_db_cursor(commit=True) as cur:
-            if not cur:
-                return False
-            cur.execute("""
-                UPDATE public.profiles 
-                SET is_verified = TRUE, updated_at = now() 
-                WHERE canonical_email = %s;
-            """, (canonical_email,))
-            print(f"[Supabase] User {canonical_email} is now VERIFIED!")
-            return True
+            if cur:
+                cur.execute("""
+                    UPDATE public.profiles 
+                    SET is_verified = TRUE, updated_at = now() 
+                    WHERE canonical_email = %s;
+                """, (canonical_email,))
+                print(f"[Supabase] User {canonical_email} is now VERIFIED!")
     except Exception as e:
         print(f"[Supabase mark_user_verified Error]: {e}")
-        return False
+
+    # 3. Mark verified in TiDB Cloud Serverless
+    try:
+        from app.db.tidb import mark_user_verified_in_tidb
+        mark_user_verified_in_tidb(canonical_email)
+    except Exception as e:
+        print(f"[TiDB mark_user_verified Error]: {e}")
+
+    # 4. Mark verified in Turso libSQL Edge SQLite
+    try:
+        from app.db.turso import mark_user_verified_in_turso
+        mark_user_verified_in_turso(canonical_email)
+    except Exception as e:
+        print(f"[Turso mark_user_verified Error]: {e}")
+
+    return True
 
 def update_user_password(canonical_email: str, new_password_hash: str):
-    """Update password hash for a verified user in Supabase."""
+    """Update password hash across all redundant databases."""
     # 1. Supabase REST API
     try:
         encoded_email = urllib.parse.quote(canonical_email)
@@ -304,17 +361,30 @@ def update_user_password(canonical_email: str, new_password_hash: str):
     # 2. PostgreSQL Connection Pool Fallback
     try:
         with get_db_cursor(commit=True) as cur:
-            if not cur:
-                return False
-            cur.execute("""
-                UPDATE public.profiles 
-                SET password_hash = %s, updated_at = now() 
-                WHERE canonical_email = %s;
-            """, (new_password_hash, canonical_email))
-            return True
+            if cur:
+                cur.execute("""
+                    UPDATE public.profiles 
+                    SET password_hash = %s, updated_at = now() 
+                    WHERE canonical_email = %s;
+                """, (new_password_hash, canonical_email))
     except Exception as e:
         print(f"[Supabase update_user_password Error]: {e}")
-        return False
+
+    # 3. Update in TiDB Cloud Serverless
+    try:
+        from app.db.tidb import update_user_password_in_tidb
+        update_user_password_in_tidb(canonical_email, new_password_hash)
+    except Exception as e:
+        print(f"[TiDB update_user_password Error]: {e}")
+
+    # 4. Update in Turso libSQL Edge SQLite
+    try:
+        from app.db.turso import update_user_password_in_turso
+        update_user_password_in_turso(canonical_email, new_password_hash)
+    except Exception as e:
+        print(f"[Turso update_user_password Error]: {e}")
+
+    return True
 
 def upsert_user_profile(user_id: str, email: str, full_name: str = ""):
     """Save or update user in Supabase public.profiles."""

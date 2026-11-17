@@ -844,6 +844,10 @@ app.post('/api/v1/chat/stream', chatLimiter, async (req: Request, res: Response)
 
   const streamAbortController = new AbortController();
   let clientClosed = false;
+  req.on('close', () => {
+    clientClosed = true;
+    streamAbortController.abort();
+  });
   res.on('close', () => {
     if (!res.writableEnded) {
       clientClosed = true;

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState } from 'react';
 import { authApi } from '../services/api';
+import { syncUserProfileToFirestore } from '../services/firebaseDb';
 
 const AuthContext = createContext();
 
@@ -46,6 +47,7 @@ export function AuthProvider({ children }) {
       }
       setUser(profile);
       localStorage.setItem('zuhali_user', JSON.stringify(profile));
+      syncUserProfileToFirestore(profile).catch(() => {});
       setAuthView('app');
       return { success: true };
     } catch (err) {
@@ -137,6 +139,7 @@ export function AuthProvider({ children }) {
 
       setUser(profile);
       localStorage.setItem('zuhali_user', JSON.stringify(profile));
+      syncUserProfileToFirestore(profile).catch(() => {});
       setAuthView('app'); // ONLY now enter workspace!
       return true;
     } catch (err) {

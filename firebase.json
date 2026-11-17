@@ -1,5 +1,6 @@
 {
   "hosting": {
+    "site": "gen-lang-client-0501681852",
     "public": "dist",
     "ignore": [
       "firebase.json",

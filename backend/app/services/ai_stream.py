@@ -138,20 +138,13 @@ async def stream_bharatrouter(messages: List[Dict[str, str]], model: str = "gpt-
                         pass
 
 # =====================================================================
-# 2. OPENROUTER STREAMING (Nemotron Lightning, Nemotron Ultra 550B, Auto)
+# 2. OPENROUTER STREAMING (With Dual-Key Automatic Failover)
 # =====================================================================
-async def stream_openrouter(messages: List[Dict[str, str]], model: str = "openrouter/auto") -> AsyncGenerator[str, None]:
-    key = settings.OPENROUTER_API_KEY or settings.OPENROUTER_BACKUP_KEY
-    if not key:
+async def stream_openrouter(messages: List[Dict[str, str]], model: str = "nvidia/nemotron-3.5-lightning:free") -> AsyncGenerator[str, None]:
+    keys_to_try = [k for k in [settings.OPENROUTER_API_KEY, settings.OPENROUTER_BACKUP_KEY] if k]
+    if not keys_to_try:
         return
     url = "https://openrouter.ai/api/v1/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {key}",
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://zuhali.ai",
-        "X-Title": "Zuhali AI",
-        "User-Agent": "Mozilla/5.0"
-    }
     payload = {
         "model": model,
         "messages": messages,
@@ -160,22 +153,43 @@ async def stream_openrouter(messages: List[Dict[str, str]], model: str = "openro
         "temperature": 0.7
     }
 
-    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
-        async with client.stream("POST", url, headers=headers, json=payload) as r:
-            if r.status_code != 200:
-                raise Exception(f"OpenRouter HTTP {r.status_code}")
-            async for line in r.aiter_lines():
-                if line.startswith("data: "):
-                    data_str = line[6:].strip()
-                    if data_str == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(data_str)
-                        c = chunk["choices"][0]["delta"].get("content")
-                        if c:
-                            yield c
-                    except Exception:
-                        pass
+    last_error = None
+    for attempt_idx, key in enumerate(keys_to_try):
+        headers = {
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://zuhali.ai",
+            "X-Title": "Zuhali AI",
+            "User-Agent": "Mozilla/5.0"
+        }
+        success = False
+        try:
+            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
+                async with client.stream("POST", url, headers=headers, json=payload) as r:
+                    if r.status_code != 200:
+                        raise Exception(f"OpenRouter HTTP {r.status_code}")
+                    async for line in r.aiter_lines():
+                        if line.startswith("data: "):
+                            data_str = line[6:].strip()
+                            if data_str == "[DONE]":
+                                break
+                            try:
+                                chunk = json.loads(data_str)
+                                c = chunk["choices"][0]["delta"].get("content")
+                                if c:
+                                    success = True
+                                    yield c
+                            except Exception:
+                                pass
+            if success:
+                return
+        except Exception as err:
+            last_error = err
+            print(f"[OpenRouter Failover] Key #{attempt_idx + 1} failed ({err}). Trying backup key...")
+            continue
+
+    if last_error:
+        raise last_error
 
 # =====================================================================
 # 3. GOOGLE GEMINI SSE STREAMING (gemini-3.5-flash-lite Official with Automatic Key Failover)
@@ -236,17 +250,13 @@ async def stream_gemini(messages: List[Dict[str, str]], model: str = "gemini-3.5
         raise last_error
 
 # =====================================================================
-# 4. GROQ LPU STREAMING (Hardware LPU Inference)
+# 4. GROQ LPU STREAMING (Hardware LPU Inference with Dual-Key Failover)
 # =====================================================================
 async def stream_groq(messages: List[Dict[str, str]], model: str = "openai/gpt-oss-120b") -> AsyncGenerator[str, None]:
-    if not settings.GROQ_API_KEY:
+    keys_to_try = [k for k in [settings.GROQ_API_KEY, settings.GROQ_BACKUP_KEY] if k]
+    if not keys_to_try:
         return
     url = "https://api.groq.com/openai/v1/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {settings.GROQ_API_KEY}",
-        "Content-Type": "application/json",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Zuhali-AI/1.0"
-    }
     payload = {
         "model": model,
         "messages": messages,
@@ -255,22 +265,41 @@ async def stream_groq(messages: List[Dict[str, str]], model: str = "openai/gpt-o
         "temperature": 0.7
     }
 
-    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
-        async with client.stream("POST", url, headers=headers, json=payload) as r:
-            if r.status_code != 200:
-                raise Exception(f"Groq LPU HTTP {r.status_code}")
-            async for line in r.aiter_lines():
-                if line.startswith("data: "):
-                    data_str = line[6:].strip()
-                    if data_str == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(data_str)
-                        c = chunk["choices"][0]["delta"].get("content")
-                        if c:
-                            yield c
-                    except Exception:
-                        pass
+    last_error = None
+    for attempt_idx, key in enumerate(keys_to_try):
+        headers = {
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Zuhali-AI/1.0"
+        }
+        success = False
+        try:
+            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
+                async with client.stream("POST", url, headers=headers, json=payload) as r:
+                    if r.status_code != 200:
+                        raise Exception(f"Groq LPU HTTP {r.status_code}")
+                    async for line in r.aiter_lines():
+                        if line.startswith("data: "):
+                            data_str = line[6:].strip()
+                            if data_str == "[DONE]":
+                                break
+                            try:
+                                chunk = json.loads(data_str)
+                                c = chunk["choices"][0]["delta"].get("content")
+                                if c:
+                                    success = True
+                                    yield c
+                            except Exception:
+                                pass
+            if success:
+                return
+        except Exception as err:
+            last_error = err
+            print(f"[Groq Failover] Key #{attempt_idx + 1} failed ({err}). Trying backup key...")
+            continue
+
+    if last_error:
+        raise last_error
 
 # =====================================================================
 # 5. CLOUDFLARE WORKERS AI STREAMING (@cf/openai/gpt-oss-120b Global Edge)
@@ -480,27 +509,35 @@ async def generate_ai_stream(
     if "fast" in mode:
         targets = [
             ("gemini", "gemini-3.5-flash-lite"),
-            ("bharatrouter", "gpt-oss-120b"),
             ("openrouter", "nvidia/nemotron-3.5-lightning:free"),
-            ("openrouter", "openrouter/auto")
+            ("groq", "openai/gpt-oss-120b"),
+            ("bharatrouter", "gpt-oss-120b"),
+            ("cloudflare", "@cf/openai/gpt-oss-120b")
         ]
     elif "complex" in mode or "high" in mode:
         targets = [
-            ("gemini", "gemini-3.5-flash-lite"),
-            ("openrouter", "openrouter/auto")
+            ("gemini", "gemini-2.5-flash"),
+            ("openrouter", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"),
+            ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
+            ("sarvam", "sarvam-105b"),
+            ("groq", "openai/gpt-oss-120b"),
+            ("bharatrouter", "gpt-oss-120b"),
+            ("gemini", "gemini-3.5-flash-lite")
         ]
     else:
-        # Balanced (Medium) Mode — Primary: gemini-3.5-flash-lite
+        # Balanced (Medium) Mode
         targets = [
             ("gemini", "gemini-3.5-flash-lite"),
             ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
+            ("gemini", "gemini-2.5-flash"),
             ("cloudflare", "@cf/openai/gpt-oss-120b"),
-            ("openrouter", "openrouter/auto"),
-            ("sarvam", "sarvam-105b")
+            ("bharatrouter", "gpt-oss-120b"),
+            ("sarvam", "sarvam-105b"),
+            ("groq", "openai/gpt-oss-120b")
         ]
 
     # Global backup in case chosen queue exhausts
-    targets.append(("openrouter", "openrouter/auto"))
+    targets.append(("gemini", "gemini-3.5-flash-lite"))
 
     print(f"[AI Brain Stream] Starting True Native Stream in mode '{mode}' with {len(targets)} cascade targets...")
 

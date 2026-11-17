@@ -49,9 +49,13 @@ class Settings:
     )
     GEMINI_BACKUP_KEY: str = os.getenv("GEMINI_BACKUP_KEY") or os.getenv("GEMINI_API_KEY_BACKUP") or ""
     
-    # 2. Cloudflare Workers AI & Edge
+    # 2. Cloudflare Workers AI & Edge & R2 Object Storage
     CLOUDFLARE_ACCOUNT_ID: str = os.getenv("CLOUDFLARE_ACCOUNT_ID", "")
     CLOUDFLARE_API_TOKEN: str = os.getenv("CLOUDFLARE_API_TOKEN", "")
+    R2_ACCOUNT_ID: str = os.getenv("R2_ACCOUNT_ID", "")
+    R2_ACCESS_KEY_ID: str = os.getenv("R2_ACCESS_KEY_ID", "")
+    R2_SECRET_ACCESS_KEY: str = os.getenv("R2_SECRET_ACCESS_KEY", "")
+    R2_ENDPOINT_URL: str = os.getenv("R2_ENDPOINT_URL", "")
 
     # 3. Sarvam AI (105B LLM & Bulbul TTS)
     SARVAM_API_KEY: str = os.getenv("SARVAM_API_KEY", "")
@@ -65,7 +69,11 @@ class Settings:
 
     # 6. Groq LPU & Grok AI Acceleration
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
+    GROQ_BACKUP_KEY: str = os.getenv("GROQ_BACKUP_KEY", "")
     GROK_API_KEY: str = os.getenv("GROK_API_KEY", "")
+    HF_TOKEN: str = os.getenv("HF_TOKEN", "")
+    HUGGINGFACE_API_KEY: str = os.getenv("HUGGINGFACE_API_KEY", "")
+    GITLAB_TOKEN: str = os.getenv("GITLAB_TOKEN", "")
 
     # --- Turso Edge Database (Tertiary Triple-Cloud Backup) ---
     TURSO_DB_NAME: str = os.getenv("TURSO_DB_NAME", "zuhali-db")
@@ -98,6 +106,7 @@ class Settings:
 
     # --- Deployment & Version Control Tokens ---
     VERCEL_TOKEN: str = os.getenv("VERCEL_TOKEN", "")
+    NETLIFY_AUTH_TOKEN: str = os.getenv("NETLIFY_AUTH_TOKEN", "")
     RENDER_API_KEY: str = os.getenv("RENDER_API_KEY", "")
     GITHUB_TOKEN: str = os.getenv("GITHUB_TOKEN", "")
     GITHUB_USERNAME: str = os.getenv("GITHUB_USERNAME", "")
@@ -107,6 +116,10 @@ class Settings:
     SENDCOREX_SENDER_EMAIL: str = os.getenv("SENDCOREX_SENDER_EMAIL", "zuhali@inboxtaken.com")
     SENDCOREX_SENDER_NAME: str = os.getenv("SENDCOREX_SENDER_NAME", "Zuhali AI")
     RESEND_API_KEY: str = os.getenv("RESEND_API_KEY", "")
+    SENDPULSE_API_KEY: str = os.getenv("SENDPULSE_API_KEY", "sp_apikey_e94225838f681f70c57bd34688279530b8d1eba59e742432d1a63174df749eb3")
+    MAILJET_API_KEY: str = os.getenv("MAILJET_API_KEY", "")
+    MAILJET_SECRET_KEY: str = os.getenv("MAILJET_SECRET_KEY", "")
+    MAILJET_SENDER_EMAIL: str = os.getenv("MAILJET_SENDER_EMAIL", "zuhali@inboxtaken.com")
     FAST2SMS_API_KEY: str = os.getenv("FAST2SMS_API_KEY", "")
     SMTP_HOST: str = os.getenv("SMTP_HOST", "smtp.gmail.com")
     SMTP_PORT: int = int(os.getenv("SMTP_PORT", "465"))

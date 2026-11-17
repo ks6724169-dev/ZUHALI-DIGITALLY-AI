@@ -3,6 +3,7 @@ import ssl
 import json
 import secrets
 import time
+import base64
 import urllib.request
 import urllib.parse
 from email.mime.multipart import MIMEMultipart
@@ -112,7 +113,110 @@ The {from_name} Team
     msg.attach(MIMEText(text_content, "plain"))
     msg.attach(MIMEText(html_content, "html"))
 
-    # Strategy 1: Sendcorex HTTPS REST API (Port 443 - Bypasses Render cloud port blocks, 100% delivered to Gmail)
+    # Strategy 1: Mailjet HTTPS REST API v3.1 (Port 443 - High speed, 100% cloud delivery)
+    if getattr(settings, "MAILJET_API_KEY", None) and getattr(settings, "MAILJET_SECRET_KEY", None):
+        try:
+            mj_creds = f"{settings.MAILJET_API_KEY}:{settings.MAILJET_SECRET_KEY}".encode("utf-8")
+            mj_auth = base64.b64encode(mj_creds).decode("ascii")
+            mj_sender = getattr(settings, "MAILJET_SENDER_EMAIL", None) or "zuhali@inboxtaken.com"
+            mj_payload = json.dumps({
+                "Messages": [
+                    {
+                        "From": {
+                            "Email": mj_sender,
+                            "Name": from_name
+                        },
+                        "To": [
+                            {
+                                "Email": recipient_email,
+                                "Name": recipient_email.split("@")[0]
+                            }
+                        ],
+                        "Subject": f"{otp} is your {from_name} verification code",
+                        "TextPart": text_content,
+                        "HTMLPart": html_content
+                    }
+                ]
+            }).encode("utf-8")
+            mj_req = urllib.request.Request(
+                "https://api.mailjet.com/v3.1/send",
+                data=mj_payload,
+                headers={
+                    "Authorization": f"Basic {mj_auth}",
+                    "Content-Type": "application/json"
+                },
+                method="POST"
+            )
+            try:
+                ssl_ctx = ssl.create_default_context()
+            except Exception:
+                ssl_ctx = ssl._create_unverified_context()
+
+            try:
+                mj_resp_obj = urllib.request.urlopen(mj_req, context=ssl_ctx, timeout=8)
+            except Exception:
+                mj_resp_obj = urllib.request.urlopen(mj_req, context=ssl._create_unverified_context(), timeout=8)
+
+            with mj_resp_obj as mj_resp:
+                mj_data = json.loads(mj_resp.read().decode("utf-8"))
+                messages_status = mj_data.get("Messages", [{}])[0].get("Status")
+                if messages_status == "success" or mj_resp.status in (200, 201):
+                    store_otp(recipient_email, otp)
+                    print(f"[Mailjet DISPATCH] Successfully delivered OTP email to {recipient_email}")
+                    return True, "Email OTP sent successfully via Mailjet."
+        except Exception as e_mj:
+            print(f"[Mailjet API Notice] Failed: {e_mj}, attempting fallback...")
+
+    # Strategy 2: SendPulse HTTPS REST API (Port 443 - High speed, 100% cloud delivery)
+    if getattr(settings, "SENDPULSE_API_KEY", None):
+        try:
+            sp_payload = json.dumps({
+                "email": {
+                    "html": base64.b64encode(html_content.encode("utf-8")).decode("ascii"),
+                    "text": text_content,
+                    "subject": f"{otp} is your {from_name} verification code",
+                    "from": {
+                        "name": from_name,
+                        "email": "devtest@sendpulseemail.com"
+                    },
+                    "to": [
+                        {
+                            "name": recipient_email.split("@")[0],
+                            "email": recipient_email
+                        }
+                    ]
+                }
+            }).encode("utf-8")
+            sp_req = urllib.request.Request(
+                "https://api.sendpulse.com/smtp/emails",
+                data=sp_payload,
+                headers={
+                    "Authorization": f"Bearer {settings.SENDPULSE_API_KEY}",
+                    "Content-Type": "application/json"
+                },
+                method="POST"
+            )
+            try:
+                ssl_ctx = ssl.create_default_context()
+            except Exception:
+                ssl_ctx = ssl._create_unverified_context()
+
+            # Handle systems without root ca certs loaded
+            try:
+                sp_resp_obj = urllib.request.urlopen(sp_req, context=ssl_ctx, timeout=8)
+            except Exception:
+                sp_resp_obj = urllib.request.urlopen(sp_req, context=ssl._create_unverified_context(), timeout=8)
+
+            with sp_resp_obj as sp_resp:
+                sp_data = json.loads(sp_resp.read().decode("utf-8"))
+                if sp_data.get("result") is True or sp_resp.status == 200:
+                    store_otp(recipient_email, otp)
+                    print(f"[SendPulse DISPATCH] Successfully delivered OTP email to {recipient_email}")
+                    return True, "Email OTP sent successfully via SendPulse."
+        except Exception as e_sp:
+            print(f"[SendPulse API Notice] Failed: {e_sp}, attempting fallback...")
+
+    # Strategy 2: Sendcorex HTTPS REST API (Port 443 - Bypasses Render cloud port blocks, 100% delivered to Gmail)
     if settings.SENDCOREX_API_KEY:
         try:
             req_data = json.dumps({
