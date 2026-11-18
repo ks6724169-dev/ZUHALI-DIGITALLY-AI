@@ -19,7 +19,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"] if not settings.BACKEND_CORS_ORIGINS else settings.BACKEND_CORS_ORIGINS,
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:[0-9]+)?|https://.*\.vercel\.app|https://.*\.pages\.dev|https://.*\.netlify\.app|https://.*\.hf\.space|https://.*\.firebaseapp\.com|https://.*\.web\.app|https://([a-z0-9-]+\.)+run\.app",
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:[0-9]+)?|https://.*\.vercel\.app|https://.*\.pages\.dev|https://.*\.netlify\.app|https://.*\.hf\.space|https://huggingface\.co|https://.*\.huggingface\.co|https://.*\.firebaseapp\.com|https://.*\.web\.app|https://([a-z0-9-]+\.)+run\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
