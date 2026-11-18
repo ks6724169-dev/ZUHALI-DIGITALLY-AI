@@ -1,6 +1,8 @@
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, Request, HTTPException
+from fastapi.responses import JSONResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+import os
 from app.core.config import settings
 from app.api.v1.chat import router as chat_router
 from app.api.v1.auth import router as auth_router
@@ -90,9 +92,28 @@ async def health_check():
         "version": settings.VERSION
     }
 
+# Check for optional static frontend directory (for full-stack container environments like Hugging Face Spaces)
+_static_dir = None
+for _candidate in ["static", "dist", "../dist", os.path.join(os.path.dirname(__file__), "..", "static")]:
+    if os.path.isdir(_candidate) and os.path.isfile(os.path.join(_candidate, "index.html")):
+        _static_dir = os.path.abspath(_candidate)
+        break
+
+if _static_dir:
+    _assets_dir = os.path.join(_static_dir, "assets")
+    if os.path.isdir(_assets_dir):
+        app.mount("/assets", StaticFiles(directory=_assets_dir), name="assets")
+
 @app.get("/")
-@app.get("/api")
 async def root():
+    if _static_dir and os.path.isfile(os.path.join(_static_dir, "index.html")):
+        return FileResponse(os.path.join(_static_dir, "index.html"))
+    return {
+        "message": "Welcome to Zuhali AI API Gateway. Use /api/docs for interactive Swagger API testing."
+    }
+
+@app.get("/api")
+async def api_root():
     return {
         "message": "Welcome to Zuhali AI API Gateway. Use /api/docs for interactive Swagger API testing."
     }
@@ -194,3 +215,15 @@ async def start_keep_alive_task():
 
     if os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID") or os.getenv("UPTIMEROBOT_API_KEY"):
         asyncio.create_task(_ping_loop())
+
+# SPA Catch-All fallback for client-side routing (React Router)
+if _static_dir:
+    @app.get("/{full_path:path}")
+    async def serve_spa(full_path: str):
+        if full_path.startswith("api") or full_path.startswith("docs") or full_path.startswith("openapi.json") or full_path.startswith("health"):
+            raise HTTPException(status_code=404, detail="Not found")
+        file_path = os.path.join(_static_dir, full_path)
+        if os.path.isfile(file_path):
+            return FileResponse(file_path)
+        return FileResponse(os.path.join(_static_dir, "index.html"))
+

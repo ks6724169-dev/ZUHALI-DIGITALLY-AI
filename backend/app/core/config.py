@@ -29,6 +29,7 @@ class Settings:
         "https://zuhali-frontend.vercel.app",
         "https://zuhali.pages.dev",
         "https://zuhali-ai.netlify.app",
+        "https://siyarajput-zuhali.hf.space",
         "https://siyarajput-zuhali.static.hf.space",
         "https://gen-lang-client-0501681852.web.app",
         "https://gen-lang-client-0501681852.firebaseapp.com"

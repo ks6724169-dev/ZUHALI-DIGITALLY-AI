@@ -1,9 +1,9 @@
 // Zuhali API Client for Backend Communication
 export const API_HOST = (import.meta.env.VITE_BACKEND_URL !== undefined && import.meta.env.VITE_BACKEND_URL !== '')
   ? import.meta.env.VITE_BACKEND_URL
-  : (typeof window !== 'undefined' && window.location.hostname.includes('vercel.app')
-      ? '' // On Vercel, call its own unified Serverless FastAPI backend!
-      : (typeof window !== 'undefined' && (window.location.hostname.includes('web.app') || window.location.hostname.includes('firebaseapp.com') || window.location.hostname.includes('pages.dev') || window.location.hostname.includes('netlify.app') || window.location.hostname.includes('hf.space'))
+  : (typeof window !== 'undefined' && (window.location.hostname.includes('vercel.app') || window.location.hostname.includes('hf.space'))
+      ? '' // On Vercel and Hugging Face Space, call its own unified backend!
+      : (typeof window !== 'undefined' && (window.location.hostname.includes('web.app') || window.location.hostname.includes('firebaseapp.com') || window.location.hostname.includes('pages.dev') || window.location.hostname.includes('netlify.app'))
           ? 'https://zuhali-ai.vercel.app' // Connect directly to ultra-fast Vercel Backend!
           : 'https://zuhali-ai.vercel.app'));
 
