@@ -140,7 +140,10 @@ async def db_status():
         from app.db.turso import get_turso_pipeline_url
         import httpx
         url = get_turso_pipeline_url()
-        headers = {"Authorization": f"Bearer {settings.TURSO_AUTH_TOKEN}", "Content-Type": "application/json"}
+        turso_tok = "".join((settings.TURSO_AUTH_TOKEN or "").split())
+        if turso_tok.startswith("Bearer "):
+            turso_tok = turso_tok[7:].strip()
+        headers = {"Authorization": f"Bearer {turso_tok}", "Content-Type": "application/json"}
         body = {"requests": [{"type": "execute", "stmt": {"sql": "SELECT 1 as ping;"}}, {"type": "close"}]}
         async with httpx.AsyncClient(timeout=4.0) as client:
             r = await client.post(url, headers=headers, json=body)

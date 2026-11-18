@@ -17,7 +17,9 @@ def execute_turso_stmts(stmts: List[Dict[str, Any]]) -> bool:
     Each statement can be:
       {"sql": "...", "args": [...]} or just a string sql
     """
-    token = settings.TURSO_AUTH_TOKEN
+    token = "".join((settings.TURSO_AUTH_TOKEN or "").split())
+    if token.startswith("Bearer "):
+        token = token[7:].strip()
     if not token or not settings.TURSO_DATABASE_URL:
         return False
 
@@ -124,7 +126,9 @@ def get_user_from_turso(canonical_email: str) -> Optional[Dict[str, Any]]:
     """
     Fetches user profile from Turso Edge SQLite during database failover.
     """
-    token = settings.TURSO_AUTH_TOKEN
+    token = "".join((settings.TURSO_AUTH_TOKEN or "").split())
+    if token.startswith("Bearer "):
+        token = token[7:].strip()
     if not token or not settings.TURSO_DATABASE_URL:
         return None
 
