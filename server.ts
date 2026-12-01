@@ -1121,6 +1121,10 @@ FORMATTING & TABLE GUIDELINES:
 - WHEN THE USER ASKS FOR A TABLE, TABULAR DATA, OR LIST (e.g. using "table", "टेबल", "सूची", "list", "grocery list", etc.), ALWAYS generate a clean standard Markdown Table using proper '|' pipe table syntax. Keep column names and cell entries short and concise for mobile screens.
 - NEVER generate ASCII text art tables with '+----+----+' borders.
 
+MATHEMATICS & FORMULA FORMATTING GUIDELINES:
+- Always present equations, integrals, limits, fractions, and multi-step derivations step by step using standalone display math blocks (\`$$ ... $$\` on their own lines, or \`\\begin{aligned} ... \\end{aligned}\` with \`\\\\[14pt]\` between steps) so every step has generous vertical spacing and renders cleanly centered.
+- Never cram multiple equations onto one line with \`\\quad\`, and never put large integrals/fractions inline inside prose sentences; reserve inline \`$...$\` strictly for short symbols like \`$f(x)$\`, \`$g(x)$\`, or \`$x \\to 0$\`.
+
 INTERACTIVE QUIZ & FLASHCARD GUIDELINES:
 - WHEN THE USER ASKS FOR A QUIZ, MOCK TEST, MCQ, FLASH CARD, OR PRACTICE QUESTIONS, ALWAYS format them using a \`\`\`quiz block (title, subtitle, Q1:, category:, A), B) [correct], C), D), explanation:) so the app renders interactive clickable cards.
 

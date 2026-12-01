@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import {
   PanelLeft, MoreHorizontal, MoreVertical, Copy, Pencil, Share2, Pin,
   Archive, FolderPlus, Download, Flag, Trash2, GitBranch, Volume2,
-  Heart, ThumbsDown, RefreshCw, Folder, FolderKanban, Camera, Mic,
+  ThumbsUp, ThumbsDown, RefreshCw, Folder, FolderKanban, Camera, Mic,
   X, Check, Square, Box, Layers, Sparkles, Maximize2, Minimize2, Plus,
   FileText, Printer, Send, Mail, MessageCircle, ExternalLink, Loader2, CheckCircle2, AlertCircle,
   Images, Video, Search, ArrowLeft, ChevronUp, ChevronDown
@@ -14,7 +14,6 @@ import FormattedMessage from './FormattedMessage';
 const ArtifactsPanel = React.lazy(() => import('./ArtifactsPanel'));
 import NewChatIcon from '../common/NewChatIcon';
 import SendIcon from '../common/SendIcon';
-import SharePlaneIcon from '../common/SharePlaneIcon';
 import { extractReadableTextFromFile } from '../../utils/fileGenerator';
 import { getLibraryProjects, saveLibraryProjects } from '../../services/libraryService';
 import {
@@ -195,6 +194,7 @@ export default function ChatWorkspace({
   const [responseMenuStyle, setResponseMenuStyle] = useState(null);
   const [canExpandComposer, setCanExpandComposer] = useState(false);
   const [isComposerExpanded, setIsComposerExpanded] = useState(false);
+  const [isComposerMultiline, setIsComposerMultiline] = useState(false);
   const [shareSheetData, setShareSheetData] = useState(null);
   const [shareCopied, setShareCopied] = useState(false);
   const [workspaceNeedsAuth, setWorkspaceNeedsAuth] = useState(() => !getWorkspaceAccessToken());
@@ -907,17 +907,40 @@ export default function ChatWorkspace({
     };
   }, []);
 
-  // Auto-grow composer textarea as message gets longer & show expand icon when multiline
+  // Auto-grow composer textarea as message gets longer & switch cleanly between compact single-line pill and multiline layout
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    const maxInlineHeight = 210;
-    const nextHeight = Math.min(el.scrollHeight, maxInlineHeight);
-    el.style.height = `${Math.max(34, nextHeight)}px`;
     const lineBreaks = (draft.match(/\n/g) || []).length;
-    setCanExpandComposer(el.scrollHeight > 66 || lineBreaks >= 2);
-  }, [draft, isComposerExpanded]);
+    const hasNewline = lineBreaks > 0;
+
+    if (!draft) {
+      setIsComposerMultiline(false);
+      setCanExpandComposer(false);
+      el.style.height = '24px';
+      return;
+    }
+
+    if (!isComposerMultiline && !isListening) {
+      el.style.height = '24px';
+      if (hasNewline || el.scrollHeight > 32) {
+        setIsComposerMultiline(true);
+      }
+      setCanExpandComposer(false);
+    } else {
+      if (!hasNewline && draft.length < 14 && !isListening) {
+        setIsComposerMultiline(false);
+        el.style.height = '24px';
+        setCanExpandComposer(false);
+        return;
+      }
+      el.style.height = 'auto';
+      const maxInlineHeight = 210;
+      const nextHeight = Math.min(el.scrollHeight, maxInlineHeight);
+      el.style.height = `${Math.max(34, nextHeight)}px`;
+      setCanExpandComposer(el.scrollHeight > 66 || lineBreaks >= 2);
+    }
+  }, [draft, isComposerExpanded, isComposerMultiline, isListening]);
 
   // Focus expanded textarea and support Escape to collapse
   useEffect(() => {
@@ -1643,9 +1666,9 @@ export default function ChatWorkspace({
                           onClick={() => copySingleResponse(message.id, message.text)}
                         >
                           {copiedMsgId === message.id ? (
-                            <Check size={16} className="copied-check-icon" style={{ color: '#10b981' }} />
+                            <Check size={18} strokeWidth={1.9} className="copied-check-icon" />
                           ) : (
-                            <Copy size={16} />
+                            <Copy size={18} strokeWidth={1.75} />
                           )}
                         </button>
                         {message.feedback !== 'dislike' && (
@@ -1656,10 +1679,10 @@ export default function ChatWorkspace({
                             aria-label={t('likeResponse')}
                             onClick={() => setActiveFeedbackModal({ messageId: message.id, type: 'like' })}
                           >
-                            <Heart
-                              size={16}
-                              fill={message.feedback === 'like' ? '#ff2438' : 'none'}
-                              color={message.feedback === 'like' ? '#ff2438' : 'currentColor'}
+                            <ThumbsUp
+                              size={18}
+                              strokeWidth={1.75}
+                              fill={message.feedback === 'like' ? 'currentColor' : 'none'}
                             />
                           </button>
                         )}
@@ -1671,16 +1694,33 @@ export default function ChatWorkspace({
                             aria-label={t('dislikeResponse')}
                             onClick={() => setActiveFeedbackModal({ messageId: message.id, type: 'dislike' })}
                           >
-                            <ThumbsDown size={16} />
+                            <ThumbsDown
+                              size={18}
+                              strokeWidth={1.75}
+                              fill={message.feedback === 'dislike' ? 'currentColor' : 'none'}
+                            />
                           </button>
                         )}
+                        <button
+                          type="button"
+                          className={`response-speaker-btn ${speakingMessageId === message.id ? 'is-speaking' : ''}`}
+                          title={speakingMessageId === message.id ? t('stopReading') : t('readAloud')}
+                          aria-label={speakingMessageId === message.id ? t('stopReading') : t('readAloud')}
+                          onClick={() => toggleSpeakResponse(message.id, message.text)}
+                        >
+                          {speakingMessageId === message.id ? (
+                            <Square size={15} fill="currentColor" className="speaking-square-icon" />
+                          ) : (
+                            <Volume2 size={18} strokeWidth={1.75} />
+                          )}
+                        </button>
                         <button
                           type="button"
                           title={t('shareResponse')}
                           aria-label={t('shareResponse')}
                           onClick={() => shareResponse(message)}
                         >
-                          <SharePlaneIcon size={16} />
+                          <Share2 size={18} strokeWidth={1.75} />
                         </button>
 
                         <div className="response-more-anchor">
@@ -1692,7 +1732,7 @@ export default function ChatWorkspace({
                             aria-expanded={activeResponseMenu === message.id}
                             onClick={(e) => toggleResponseMenu(message.id, e.currentTarget)}
                           >
-                            <MoreVertical size={17} />
+                            <MoreVertical size={18} strokeWidth={1.85} />
                           </button>
 
                           {activeResponseMenu === message.id && (
@@ -1758,20 +1798,6 @@ export default function ChatWorkspace({
                             </div>
                           )}
                         </div>
-
-                        <button
-                          type="button"
-                          className={`response-speaker-btn ${speakingMessageId === message.id ? 'is-speaking' : ''}`}
-                          title={speakingMessageId === message.id ? t('stopReading') : t('readAloud')}
-                          aria-label={speakingMessageId === message.id ? t('stopReading') : t('readAloud')}
-                          onClick={() => toggleSpeakResponse(message.id, message.text)}
-                        >
-                          {speakingMessageId === message.id ? (
-                            <Square size={14} fill="currentColor" className="speaking-square-icon" style={{ color: '#ef4444' }} />
-                          ) : (
-                            <Volume2 size={16} />
-                          )}
-                        </button>
                       </div>
                     )}
                   </>
@@ -2119,7 +2145,7 @@ export default function ChatWorkspace({
           </div>
         )}
 
-        <form className={`composer ${isListening ? 'is-voice-listening' : ''}`} onSubmit={handleSend}>
+        <form className={`composer ${isListening ? 'is-voice-listening' : ''} ${(isComposerMultiline || isListening) ? 'is-multiline' : 'is-compact-pill'}`} onSubmit={handleSend}>
           {isListening && (
             <div className="voice-waveform-strip" aria-label="Voice recording wavelength">
               {voiceLevels.map((lvl, idx) => {

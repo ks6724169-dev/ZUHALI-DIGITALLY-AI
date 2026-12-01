@@ -2,12 +2,13 @@
 
 :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#202123;background:#fff;font-synthesis:none;text-rendering:optimizeLegibility}
 *{box-sizing:border-box}
-html,body,#root{width:100%;min-width:320px;min-height:100%;margin:0}
-body{min-height:100vh;background:#fff}
+html,body,#root{width:100%;height:100%;min-width:320px;margin:0;padding:0;overflow:hidden;overscroll-behavior:none}
+body{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;background:#fff}
+html.dark,html.dark-mode,html[data-theme='dark'],body.dark,body.dark-mode{background:#000}
 button,input,textarea{font:inherit}
 button{cursor:pointer}
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #8bb7fa;outline-offset:2px}
-.app-shell{position:relative;display:flex;flex-direction:column;width:100%;height:100dvh;min-height:520px;overflow:hidden;background:#fff;color:#202123}
+.app-shell{position:fixed;inset:0;display:flex;flex-direction:column;width:100%;height:var(--app-height, 100dvh);max-height:100%;min-height:0;overflow:hidden;overscroll-behavior:none;background:#fff;color:#202123}
 .topbar{position:absolute;top:0;left:0;right:0;height:60px;display:flex;align-items:center;justify-content:space-between;padding:12px 18px;z-index:25;background:transparent!important;pointer-events:none}
 .header-left-group{pointer-events:auto;display:flex;align-items:center;gap:8px;min-width:0}
 .header-left{pointer-events:auto;display:flex;align-items:center;justify-content:center;width:38px;height:38px;flex-shrink:0;padding:0;background:#fff;border:1px solid #e2e8f0;border-radius:50%;box-shadow:0 2px 10px rgba(15,23,42,.06);transition:all .2s ease}
@@ -34,7 +35,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .dropdown-menu .danger-item:hover{background:rgba(220,38,38,0.08);color:#b91c1c}
 .dropdown-menu .danger-item:hover svg{color:#b91c1c}
 .menu-divider{height:1px;margin:4px 8px;background:#eceef2}
-.conversation{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#d7d9dd transparent}
+.conversation{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#d7d9dd transparent}
 .conversation.empty-state{display:flex;align-items:center;justify-content:center;padding:24px 20px 110px}
 .welcome{text-align:center;margin-top:-12px}
 .welcome h1{margin:0;color:#25282d;font-size:clamp(25px,3vw,31px);font-weight:600;letter-spacing:-1.1px}
@@ -53,20 +54,30 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .assistant-label{display:flex;align-items:center;gap:9px;margin:0 0 12px;color:#343840;font-size:13px}
 .assistant-mark{width:25px;height:25px;display:grid;place-items:center;border-radius:8px;background:color-mix(in srgb,var(--accent-color, #16a34a) 16%,transparent);color:var(--accent-color, #16a34a);font-weight:700;font-size:15px}
 .assistant-message>p{color:#30343a}
-.response-tools{display:flex;align-items:center;flex-wrap:wrap;gap:3px;margin-top:15px}
-.response-tools button{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:transparent;color:#858b94}
-.response-tools button:hover{background:color-mix(in srgb,var(--accent-color, #16a34a) 12%,transparent);color:var(--accent-color, #16a34a)}
-.response-tools button.is-active{color:var(--accent-color, #16a34a);background:color-mix(in srgb,var(--accent-color, #16a34a) 18%,transparent)}
-.response-tools button.is-copied{color:#10b981;background:rgba(16,185,129,0.14)}
-.response-tools button.is-speaking{color:#ef4444;background:rgba(239,68,68,0.14);animation:speaking-pulse 1.4s infinite ease-in-out}
+.response-tools{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-top:12px}
+.response-tools button{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:transparent;color:#5d5d5d;transition:background .15s ease,color .15s ease}
+.response-tools button:hover{background:rgba(0,0,0,0.055);color:#0d0d0d}
+.response-tools button.is-active{color:#0d0d0d;background:rgba(0,0,0,0.07)}
+.response-tools button.is-copied{color:#0d0d0d;background:rgba(0,0,0,0.06)}
+.response-tools button.is-speaking{color:#ef4444;background:rgba(239,68,68,0.12);animation:speaking-pulse 1.4s infinite ease-in-out}
 @keyframes speaking-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
-.composer-wrap{position:relative;z-index:10;width:min(100%,820px);margin:0 auto;padding:10px 24px 14px;background:linear-gradient(to bottom,rgba(255,255,255,0),#fff 18%)}
-.composer{width:100%;padding:12px 13px 9px;border:1px solid #e2e4e8;border-radius:22px;background:#fff;box-shadow:0 5px 24px rgba(25,30,40,.07);transition:border-color .15s,box-shadow .15s}
+.composer-wrap{position:relative;z-index:10;flex-shrink:0;width:min(100%,860px);margin:0 auto;padding:12px 18px max(16px, env(safe-area-inset-bottom));background:linear-gradient(to bottom,rgba(255,255,255,0),#fff 18%)}
+.composer{width:100%;padding:14px 15px 11px;border:1px solid #e2e4e8;border-radius:22px;background:#fff;box-shadow:0 4px 20px rgba(25,30,40,.065);transition:border-color .15s,box-shadow .15s,border-radius .15s}
+.composer.is-compact-pill{display:flex;flex-direction:row;align-items:center;gap:6px;min-height:58px;padding:10px 12px 10px 10px;border-radius:9999px;box-shadow:0 3px 16px rgba(15,23,42,.06)}
 .composer:focus-within{border-color:color-mix(in srgb,var(--accent-color, #16a34a) 65%,transparent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent-color, #16a34a) 16%,transparent),0 5px 25px rgba(25,30,40,.09)}
-.composer>textarea{display:block;width:100%;min-height:34px;max-height:210px;resize:none;overflow-y:auto;border:0;outline:0;padding:4px 5px 10px;background:transparent;color:#24272d;font-size:15px;line-height:1.5;caret-color:var(--accent-color, #16a34a)}
+.composer>textarea{display:block;width:100%;min-height:34px;max-height:210px;resize:none;overflow-y:auto;overscroll-behavior:contain;border:0;outline:0;padding:4px 5px 10px;background:transparent;color:#24272d;font-size:15px;line-height:1.5;caret-color:var(--accent-color, #16a34a)}
+.composer.is-compact-pill>textarea{flex:1;min-width:0;width:auto;height:24px;min-height:24px;max-height:36px;padding:1px 4px;margin:0;overflow-y:hidden;font-size:15px;line-height:22px}
 .composer>textarea::placeholder{color:#999fa8}
 .composer>textarea:focus,.composer>textarea:focus-visible{outline:0!important;box-shadow:none!important}
 .composer-tools{display:flex;align-items:center;gap:7px;min-height:34px}
+.composer.is-compact-pill .composer-tools{display:contents}
+.composer.is-compact-pill .attach-anchor{order:1;flex-shrink:0}
+.composer.is-compact-pill>textarea{order:2}
+.composer.is-compact-pill .composer-spacer{display:none}
+.composer.is-compact-pill .mode-anchor{order:3;flex-shrink:0}
+.composer.is-compact-pill .composer-expand-button{order:4}
+.composer.is-compact-pill .mic-button{order:5}
+.composer.is-compact-pill .send-button{order:6}
 .plus-button,.mic-button,.send-button,.composer-expand-button{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;border:0}
 .plus-button{width:38px;height:38px;border-radius:50%;background:transparent;color:#475569;cursor:pointer;transition:background .14s ease,color .14s ease}
 .plus-button:hover,.plus-button.is-open{background:#f1f2f4;color:#272b31}
@@ -141,7 +152,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .save-button{border:1px solid var(--accent-color, #16a34a);background:var(--accent-color, #16a34a);color:#fff}
 .save-button:hover{filter:brightness(1.1)}
 @media(max-width:640px){
- .app-shell{min-height:480px}
+ .app-shell{min-height:0}
  .topbar{height:58px;flex-basis:58px;padding:10px 14px}
  .header-left{width:44px;height:44px}
  .header-project-badge{height:44px;padding:0 14px;font-size:14px}
@@ -160,13 +171,17 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
  .chatgpt-code-lang{font-size:7px!important}
  .formatted-markdown-body table{font-size:10.5px!important;padding:0!important}
  .formatted-markdown-body th,.formatted-markdown-body td{font-size:10.5px!important;padding:5px 8px!important}
- .composer-wrap{padding:8px 12px 10px}
- .composer{padding:10px 10px 8px;border-radius:19px}
- .composer>textarea{font-size:14px}
+ .composer-wrap{padding:10px 8px max(14px, env(safe-area-inset-bottom))}
+ .composer{padding:12px 12px 10px;border-radius:20px}
+ .composer.is-compact-pill{min-height:54px;padding:9px 10px 9px 8px;gap:5px;border-radius:9999px}
+ .composer>textarea{font-size:14.5px}
+ .composer.is-compact-pill>textarea{font-size:14px;padding:1px 4px}
  .composer-tools{gap:4px}
  .developer-tool-button{height:30px;padding:0 7px;gap:4px;font-size:11px}
  .developer-tool-button svg{width:15px;height:15px}
  .plus-button{width:36px;height:36px}
+ .composer.is-compact-pill .plus-button{width:34px;height:34px}
+ .composer.is-compact-pill .mode-button{height:28px;padding:0 8px;font-size:11.5px}
  .composer-expand-button,.mic-button{width:31px;height:31px}
  .send-button{width:33px;height:33px}
  .modal-backdrop{padding:0!important;align-items:flex-end!important}
@@ -833,7 +848,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .auth-mini-mark i+ i,.auth-brand-leaf i+i{left:14px;top:8px;transform:rotate(30deg) scale(.82)}
 .auth-topline>strong{font-size:16px;letter-spacing:-.4px}.auth-topline>strong small{color:#7d887e;font-size:11px;font-weight:600}
 .auth-top-spacer{flex:1}.auth-secure{display:flex;align-items:center;gap:6px;color:#7c887e;font-size:11px}.auth-secure svg{color:#4e8b5c}
-.auth-layout{width:min(480px,100%);min-height:100vh;margin:0 auto;padding:24px 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+.auth-layout{width:min(480px,100%);min-height:100%;margin:0 auto;padding:24px 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
 .auth-brand-panel{min-height:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px 0;margin:0}
 .auth-brand-art{width:max-content;margin:0 0 48px 5px;text-align:center}
 .auth-brand-leaf{position:relative;width:56px;height:56px;display:block;margin:0 auto 12px;border-radius:17px;background:#17251d}
@@ -866,6 +881,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .auth-or{display:flex;align-items:center;gap:12px;margin:20px 0 14px;color:#a0a9a1;font-size:10px;white-space:nowrap}.auth-or span{height:1px;flex:1;background:#edf0ed}
 .auth-google{width:100%;height:46px;display:flex;align-items:center;justify-content:center;gap:11px;border:1px solid #e4e9e4;border-radius:10px;background:#fff;color:#414b42;font-size:12px;font-weight:600;cursor:pointer}
 .auth-google:hover{background:#fafcfa}.auth-google b{font-size:16px;font-weight:750;color:#4285f4}
+.auth-preview-direct-btn{width:100%;height:46px;margin-top:10px;display:flex;align-items:center;justify-content:center;gap:9px;border:1px dashed #9fc5a8;border-radius:10px;background:#f3faf4;color:#2f6b3f;font-size:12.5px;font-weight:650;cursor:pointer;transition:background .15s,border-color .15s,transform .15s}
+.auth-preview-direct-btn:hover{background:#e7f5e9;border-color:#6aa879;transform:translateY(-1px)}
 .auth-switch{margin:21px 0 0;color:#8a948b;text-align:center;font-size:11.5px}.auth-switch button{font-size:11.5px}
 .auth-preview-link{display:block;margin:14px auto 0;color:#8b968c;font-size:10.5px;font-weight:500}
 .auth-notice{margin-top:15px;padding:11px 12px;border:1px solid #e4eddf;border-radius:9px;background:#f5faf3;color:#58715a;font-size:11px;line-height:1.55}
@@ -1441,56 +1458,93 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
   background: #000000 !important;
 }
 
-/* KaTeX Math Equations - Elegant LaTeX Natural Line-Wrapping */
+/* KaTeX Math Equations - Centered Step-by-Step Formula Presentation */
 .katex-rendered-wrapper {
   display: inline;
   vertical-align: baseline;
-  line-height: 1.8;
+  line-height: 1.7;
+}
+
+.katex-rendered-wrapper.katex-inline-scroll {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+  padding: 2px 0;
+  scrollbar-width: none;
+}
+
+.katex-rendered-wrapper.katex-inline-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.katex-block-wrapper {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 15px 0;
+  padding: 16px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.028);
+  border: 1px solid rgba(15, 23, 42, 0.065);
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  text-align: center;
+  scrollbar-width: thin;
+}
+
+.dark-mode .katex-block-wrapper,
+.dark .katex-block-wrapper,
+[data-theme='dark'] .katex-block-wrapper {
+  background: rgba(255, 255, 255, 0.035);
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
 .katex {
-  font-size: 1.04em;
-  line-height: 1.7;
+  font-size: 1.05em;
+  line-height: 1.5;
   text-indent: 0;
-  white-space: normal !important;
+  white-space: nowrap;
 }
 
 .katex .katex-html {
-  white-space: normal !important;
+  white-space: nowrap;
 }
 
-/* Individual math clauses and terms remain strictly intact (never split fractions or roots) */
-.katex .base {
-  display: inline-block !important;
-  white-space: nowrap !important;
-  vertical-align: middle;
-  margin: 3px 1px;
-}
-
+.katex-block-wrapper > .katex-display,
 .katex-display {
-  display: block !important;
-  margin: 14px 0 !important;
-  padding: 6px 0 !important;
-  max-width: 100% !important;
-  overflow-x: auto !important;
-  overflow-y: hidden !important;
-  text-align: left;
+  display: inline-block !important;
+  min-width: 100% !important;
+  width: max-content !important;
+  margin: 0 !important;
+  padding: 2px 4px !important;
+  overflow: visible !important;
+  text-align: center !important;
 }
 
 .katex-display > .katex {
-  display: block;
-  text-align: left;
-  white-space: normal !important;
+  display: inline-block !important;
+  text-align: center !important;
+  white-space: nowrap !important;
 }
 
 .katex-display > .katex > .katex-html {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  row-gap: 8px;
-  column-gap: 2px;
-  max-width: 100%;
-  white-space: normal !important;
+  display: inline-block !important;
+  text-align: center !important;
+  white-space: nowrap !important;
+}
+
+@media (max-width: 640px) {
+  .katex-block-wrapper {
+    margin: 13px 0;
+    padding: 14px 11px;
+    border-radius: 11px;
+  }
+  .katex-block-wrapper .katex {
+    font-size: 0.96em;
+  }
 }
 
 /* ==================== ChatGPT Style Code Cards & Prism Syntax Highlighting ==================== */
@@ -2847,21 +2901,24 @@ body.dark, body.dark-mode, body[data-theme='dark'] {
 .dark-mode .response-tools button,
 .dark .response-tools button,
 [data-theme='dark'] .response-tools button {
-  color: #afafaf !important;
+  color: #b4b4b4 !important;
 }
 
 .dark-mode .response-tools button:hover,
 .dark .response-tools button:hover,
 [data-theme='dark'] .response-tools button:hover {
-  background: #262626 !important;
-  color: #3566ee !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #ffffff !important;
 }
 
 .dark-mode .response-tools button.is-active,
 .dark .response-tools button.is-active,
-[data-theme='dark'] .response-tools button.is-active {
-  background: rgba(53, 102, 238, 0.2) !important;
-  color: #3566ee !important;
+[data-theme='dark'] .response-tools button.is-active,
+.dark-mode .response-tools button.is-copied,
+.dark .response-tools button.is-copied,
+[data-theme='dark'] .response-tools button.is-copied {
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: #ffffff !important;
 }
 
 .dark-mode .attached-file,
@@ -3756,6 +3813,21 @@ body.dark, body.dark-mode, body[data-theme='dark'] {
 [data-theme='dark'] .auth-google:hover {
   background: #262626 !important;
   border-color: #3d3d3d !important;
+}
+
+.dark-mode .auth-preview-direct-btn,
+.dark .auth-preview-direct-btn,
+[data-theme='dark'] .auth-preview-direct-btn {
+  background: #132218 !important;
+  border: 1px dashed #336642 !important;
+  color: #86efac !important;
+}
+
+.dark-mode .auth-preview-direct-btn:hover,
+.dark .auth-preview-direct-btn:hover,
+[data-theme='dark'] .auth-preview-direct-btn:hover {
+  background: #1a2f21 !important;
+  border-color: #4ade80 !important;
 }
 
 .dark-mode .auth-or,
@@ -6648,46 +6720,53 @@ body.dark, body.dark-mode, body[data-theme='dark'] {
   background: #2e2e34 !important;
 }
 
-/* Liked Heart Icon — Always Solid Red Regardless of Theme or Accent Color */
+/* Liked Thumbs-Up Icon — Clean ChatGPT Monochrome Theme */
 @keyframes heartLikedPop {
-  0% { transform: scale(0.75); }
-  55% { transform: scale(1.22); }
+  0% { transform: scale(0.8); }
+  55% { transform: scale(1.16); }
   100% { transform: scale(1); }
 }
 
-.response-tools button.is-liked,
+.response-tools button.is-liked {
+  background: rgba(0, 0, 0, 0.07) !important;
+  color: #0d0d0d !important;
+}
+
 .dark-mode .response-tools button.is-liked,
 .dark .response-tools button.is-liked,
 [data-theme='dark'] .response-tools button.is-liked {
-  background: transparent !important;
-  color: #ff2438 !important;
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: #ffffff !important;
 }
 
-.response-tools button.is-liked:hover,
+.response-tools button.is-liked:hover {
+  background: rgba(0, 0, 0, 0.1) !important;
+  color: #0d0d0d !important;
+}
+
 .dark-mode .response-tools button.is-liked:hover,
 .dark .response-tools button.is-liked:hover,
 [data-theme='dark'] .response-tools button.is-liked:hover {
-  background: rgba(255, 36, 56, 0.12) !important;
-  color: #ff2438 !important;
+  background: rgba(255, 255, 255, 0.16) !important;
+  color: #ffffff !important;
 }
 
 .response-tools button.is-liked svg,
 .dark-mode .response-tools button.is-liked svg,
 .dark .response-tools button.is-liked svg,
 [data-theme='dark'] .response-tools button.is-liked svg {
-  fill: #ff2438 !important;
-  stroke: #ff2438 !important;
-  color: #ff2438 !important;
-  animation: heartLikedPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  fill: currentColor !important;
+  stroke: currentColor !important;
+  animation: heartLikedPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Speaker icon aligned to the right side of response action toolbar */
+/* Keep all ChatGPT response action icons grouped cleanly on the left */
 .response-tools {
   width: 100%;
 }
 
 .response-tools button.response-speaker-btn {
-  margin-left: auto;
+  margin-left: 0;
 }
 
 /* Share & Save Bottom Sheet / Modal */

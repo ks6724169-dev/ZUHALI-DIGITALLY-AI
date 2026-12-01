@@ -1,9 +1,16 @@
 import React, { useState } from 'react';
 import {
-  Mail, LockKeyhole, Eye, EyeOff, UserRound, ArrowLeft, CheckCircle2, ArrowRight
+  Mail, LockKeyhole, Eye, EyeOff, UserRound, ArrowLeft, CheckCircle2, ArrowRight, MessageSquare
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+
+const isPreviewEnvironment = (() => {
+  if (!import.meta.env.DEV) return false;
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname || '';
+  return host.startsWith('ais-dev-') || host === 'localhost' || host === '127.0.0.1';
+})();
 
 export default function AuthScreen() {
   const { t } = useLanguage();
@@ -21,7 +28,8 @@ export default function AuthScreen() {
     verifyOtp,
     resetPassword,
     user,
-    updateProfile
+    updateProfile,
+    quickTestLogin
   } = useAuth();
 
   const [email, setEmail] = useState('');
@@ -182,6 +190,17 @@ export default function AuthScreen() {
                 <b>G</b> {t('authContinueGoogle')}
               </button>
 
+              {isPreviewEnvironment && (
+                <button
+                  className="auth-preview-direct-btn"
+                  type="button"
+                  onClick={quickTestLogin}
+                >
+                  <MessageSquare size={16} />
+                  <span>Direct Chat</span>
+                </button>
+              )}
+
               <p className="auth-switch">
                 {t('authNewToZuhali')}{' '}
                 <button
@@ -280,6 +299,17 @@ export default function AuthScreen() {
               <button className="auth-primary" type="submit" disabled={authLoading}>
                 {authLoading ? t('authSendingOtp') : t('authCreateGetOtp')} <ArrowRight size={16} style={{ display: 'inline', verticalAlign: 'middle', marginLeft: 4 }} />
               </button>
+
+              {isPreviewEnvironment && (
+                <button
+                  className="auth-preview-direct-btn"
+                  type="button"
+                  onClick={quickTestLogin}
+                >
+                  <MessageSquare size={16} />
+                  <span>Direct Chat</span>
+                </button>
+              )}
 
               <p className="auth-switch">
                 {t('authAlreadyAccount')}{' '}

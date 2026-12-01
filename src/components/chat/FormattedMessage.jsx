@@ -1998,9 +1998,182 @@ export default function FormattedMessage({
 
       const mathPlaceholders = [];
 
+      const splitTopLevelMath = (expr, mode) => {
+        const len = expr.length;
+        let braceDepth = 0;
+        let parenDepth = 0;
+        const points = [];
+
+        for (let i = 0; i < len; i++) {
+          const ch = expr[i];
+          if (ch === '\\') {
+            if (mode === 'quad') {
+              if (braceDepth === 0 && parenDepth === 0) {
+                const rest = expr.slice(i);
+                const m = rest.match(/^\\q?quad(?![a-zA-Z])/);
+                if (m) {
+                  let start = i;
+                  // Include optional preceding comma/semicolon and whitespace
+                  let j = i - 1;
+                  while (j >= 0 && /\s/.test(expr[j])) j--;
+                  if (j >= 0 && (expr[j] === ',' || expr[j] === ';')) {
+                    start = j;
+                  }
+                  points.push({ start, end: i + m[0].length, sep: j >= 0 && (expr[j] === ',' || expr[j] === ';') ? expr[j] : '' });
+                  i += m[0].length - 1;
+                  continue;
+                }
+              }
+            }
+            if (expr.startsWith('\\left', i)) {
+              parenDepth++;
+              i += 4;
+              continue;
+            }
+            if (expr.startsWith('\\right', i)) {
+              parenDepth = Math.max(0, parenDepth - 1);
+              i += 5;
+              continue;
+            }
+            i++; // skip escaped next char
+            continue;
+          }
+
+          if (ch === '{') braceDepth++;
+          else if (ch === '}') braceDepth = Math.max(0, braceDepth - 1);
+          else if (ch === '(' || ch === '[') parenDepth++;
+          else if (ch === ')' || ch === ']') parenDepth = Math.max(0, parenDepth - 1);
+          else if (mode === 'eq' && ch === '=' && braceDepth === 0 && parenDepth === 0) {
+            const prev = i > 0 ? expr[i - 1] : '';
+            const next = i + 1 < len ? expr[i + 1] : '';
+            if (!['<', '>', '!', ':', '='].includes(prev) && next !== '=') {
+              points.push({ start: i, end: i + 1 });
+            }
+          }
+        }
+        return points;
+      };
+
+      const expandAlignedRowSpacing = (expr) => {
+        const clean = expr.trim();
+        if (!clean || !clean.includes('\\\\')) return clean;
+        const alignEnvs = new Set(['aligned', 'align', 'align*', 'gathered', 'gather', 'gather*']);
+        const envStack = [];
+        let out = '';
+        let i = 0;
+
+        while (i < clean.length) {
+          if (clean.startsWith('\\begin{', i)) {
+            const closeIdx = clean.indexOf('}', i + 7);
+            if (closeIdx !== -1) {
+              const envName = clean.slice(i + 7, closeIdx).trim();
+              envStack.push(envName);
+              out += clean.slice(i, closeIdx + 1);
+              i = closeIdx + 1;
+              continue;
+            }
+          }
+          if (clean.startsWith('\\end{', i)) {
+            const closeIdx = clean.indexOf('}', i + 5);
+            if (closeIdx !== -1) {
+              if (envStack.length > 0) envStack.pop();
+              out += clean.slice(i, closeIdx + 1);
+              i = closeIdx + 1;
+              continue;
+            }
+          }
+
+          if (clean[i] === '\\' && clean[i + 1] === '\\') {
+            const currentEnv = envStack.length > 0 ? envStack[envStack.length - 1] : '';
+            if (alignEnvs.has(currentEnv)) {
+              const after = clean.slice(i + 2);
+              const optMatch = after.match(/^\s*\[\s*([0-9.]+)\s*(pt|em|px)\s*\]/i);
+              if (optMatch) {
+                const val = parseFloat(optMatch[1]);
+                const unit = optMatch[2].toLowerCase();
+                if (unit === 'pt' && val < 14) {
+                  out += '\\\\[14pt]';
+                  i += 2 + optMatch[0].length;
+                  continue;
+                }
+                out += '\\\\' + optMatch[0];
+                i += 2 + optMatch[0].length;
+                continue;
+              }
+              out += '\\\\[14pt]';
+              i += 2;
+              continue;
+            }
+          }
+
+          out += clean[i];
+          i++;
+        }
+        return out;
+      };
+
+      const formatChainedSteps = (expr) => {
+        const clean = expr.trim();
+        if (!clean || /\\begin\{|\\\\/.test(clean)) return expandAlignedRowSpacing(clean);
+        const eqPoints = splitTopLevelMath(clean, 'eq');
+        if (clean.length > 48 && eqPoints.length >= 2) {
+          const segments = [];
+          let cursor = 0;
+          eqPoints.forEach((pt) => {
+            segments.push(clean.slice(cursor, pt.start).trim());
+            cursor = pt.end;
+          });
+          segments.push(clean.slice(cursor).trim());
+          if (segments.length >= 3 && segments.every((s, idx) => idx === 0 || s.length > 0)) {
+            const firstLine = `${segments[0]} &= ${segments[1]}`;
+            const restLines = segments.slice(2).map((s) => `&= ${s}`);
+            return `\\begin{aligned} ${[firstLine, ...restLines].join(' \\\\[14pt] ')} \\end{aligned}`;
+          }
+        }
+        return clean;
+      };
+
+      const formatDisplayLatexStepByStep = (rawMath) => {
+        const clean = rawMath.trim();
+        if (!clean) return clean;
+        if (/\\begin\{|\\\\/.test(clean)) return expandAlignedRowSpacing(clean);
+
+        // If author wrote multiple distinct equation lines inside a single $$...$$ without \\, stack them cleanly
+        if (clean.includes('\n')) {
+          const lines = clean.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+          if (lines.length >= 2 && lines.every((l) => /=|\\approx|\\le|\\ge|\\implies|\\Rightarrow|\\iff|\\Leftrightarrow/.test(l))) {
+            const formattedLines = lines.map((l) => formatChainedSteps(l));
+            return `\\begin{gathered} ${formattedLines.join(' \\\\[16pt] ')} \\end{gathered}`;
+          }
+        }
+
+        // Split multiple side-by-side equations separated by \quad / \qquad onto centered stacked steps
+        const quadPoints = splitTopLevelMath(clean, 'quad');
+        if (quadPoints.length > 0) {
+          const parts = [];
+          let cursor = 0;
+          quadPoints.forEach((pt) => {
+            const seg = clean.slice(cursor, pt.start).trim();
+            if (seg) parts.push(pt.sep ? `${seg}${pt.sep}` : seg);
+            cursor = pt.end;
+          });
+          const tail = clean.slice(cursor).trim();
+          if (tail) parts.push(tail);
+
+          const eqLikeCount = parts.filter((p) => /=|\\approx|\\le|\\ge|\\in|\\to|\\implies|\\Rightarrow/.test(p)).length;
+          const looksLikeSideCondition = parts.length === 2 && /^(?:\\text|\\mathrm|\(|where\b|for\b|यदि|जहाँ)/i.test(parts[1].trim());
+          if (parts.length >= 2 && eqLikeCount >= 2 && !looksLikeSideCondition) {
+            const formattedParts = parts.map((p) => formatChainedSteps(p));
+            return `\\begin{gathered} ${formattedParts.join(' \\\\[16pt] ')} \\end{gathered}`;
+          }
+        }
+
+        return formatChainedSteps(clean);
+      };
+
       // 1. Extract Display/Block Math $$ ... $$ or \[ ... \]
       processed = processed.replace(/\$\$([\s\S]+?)\$\$/g, (match, mathStr) => {
-        const trimmed = mathStr.trim();
+        const trimmed = formatDisplayLatexStepByStep(mathStr);
         let html = '';
         try {
           html = katex.renderToString(trimmed, { displayMode: true, throwOnError: false });
@@ -2008,12 +2181,12 @@ export default function FormattedMessage({
           html = `<span class="katex-error">${trimmed}</span>`;
         }
         const key = `KATEXBLOCKPH${mathPlaceholders.length}XYZ`;
-        mathPlaceholders.push({ key, html });
-        return key;
+        mathPlaceholders.push({ key, html, isBlock: true });
+        return `\n\n${key}\n\n`;
       });
 
       processed = processed.replace(/\\\[([\s\S]+?)\\\]/g, (match, mathStr) => {
-        const trimmed = mathStr.trim();
+        const trimmed = formatDisplayLatexStepByStep(mathStr);
         let html = '';
         try {
           html = katex.renderToString(trimmed, { displayMode: true, throwOnError: false });
@@ -2021,8 +2194,8 @@ export default function FormattedMessage({
           html = `<span class="katex-error">${trimmed}</span>`;
         }
         const key = `KATEXBLOCKPH${mathPlaceholders.length}XYZ`;
-        mathPlaceholders.push({ key, html });
-        return key;
+        mathPlaceholders.push({ key, html, isBlock: true });
+        return `\n\n${key}\n\n`;
       });
 
       // 2. Extract Inline Math $ ... $ or \( ... \)
@@ -2034,8 +2207,9 @@ export default function FormattedMessage({
         } catch (e) {
           html = `<span class="katex-error">${trimmed}</span>`;
         }
+        const isWideInline = /\\int|\\sum|\\prod|\\lim|\\displaystyle|\\frac/.test(trimmed) || trimmed.length > 32;
         const key = `KATEXINLINEPH${mathPlaceholders.length}XYZ`;
-        mathPlaceholders.push({ key, html });
+        mathPlaceholders.push({ key, html, isBlock: false, isWideInline });
         return prefix + key;
       });
 
@@ -2047,8 +2221,9 @@ export default function FormattedMessage({
         } catch (e) {
           html = `<span class="katex-error">${trimmed}</span>`;
         }
+        const isWideInline = /\\int|\\sum|\\prod|\\lim|\\displaystyle|\\frac/.test(trimmed) || trimmed.length > 32;
         const key = `KATEXINLINEPH${mathPlaceholders.length}XYZ`;
-        mathPlaceholders.push({ key, html });
+        mathPlaceholders.push({ key, html, isBlock: false, isWideInline });
         return key;
       });
 
@@ -2074,12 +2249,15 @@ export default function FormattedMessage({
       marked.setOptions({ gfm: true, breaks: true });
       let rawHtml = marked.parse(processed);
 
-      // Clean paragraph wrappers around widget placeholders
-      rawHtml = rawHtml.replace(/<p>\s*(KATEXCODEPH\d+XYZ|CHATGPTCHOICEPH\d+XYZ|CHATGPTQUIZPH\d+XYZ|CHATGPTARTIFACTPH\d+XYZ|CHATGPTTERMINALPH\d+XYZ|CHATGPTFILEPH\d+XYZ)\s*<\/p>/g, '$1');
+      // Clean paragraph wrappers around block math & widget placeholders
+      rawHtml = rawHtml.replace(/<p>\s*(KATEXBLOCKPH\d+XYZ|KATEXCODEPH\d+XYZ|CHATGPTCHOICEPH\d+XYZ|CHATGPTQUIZPH\d+XYZ|CHATGPTARTIFACTPH\d+XYZ|CHATGPTTERMINALPH\d+XYZ|CHATGPTFILEPH\d+XYZ)\s*<\/p>/g, '$1');
 
       // 5. Replace Math Placeholders back with KaTeX rendered HTML
-      mathPlaceholders.forEach(({ key, html }) => {
-        rawHtml = rawHtml.replace(key, `<span class="katex-rendered-wrapper">${html}</span>`);
+      mathPlaceholders.forEach(({ key, html, isBlock, isWideInline }) => {
+        const wrapped = isBlock
+          ? `<div class="katex-block-wrapper">${html}</div>`
+          : `<span class="katex-rendered-wrapper${isWideInline ? ' katex-inline-scroll' : ''}">${html}</span>`;
+        rawHtml = rawHtml.replace(key, () => wrapped);
       });
 
       // 6. Assemble Final React Components combining Markdown, Files, Code/Diagrams, Choice, Quiz, Terminal & Artifacts (Crash-Proofed with WidgetErrorBoundary)
